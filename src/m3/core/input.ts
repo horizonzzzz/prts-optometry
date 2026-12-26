@@ -1,13 +1,15 @@
 export type InputFrame = Readonly<{
-  left: boolean; right: boolean; jump: boolean; pressed: boolean; released: boolean;
+  left: boolean; right: boolean; up: boolean; down: boolean;
+  jump: boolean; pressed: boolean; released: boolean;
   dash: boolean; dashPressed: boolean;
 }>;
 
-export type InputAction = 'left' | 'right' | 'jump' | 'dash';
+export type InputAction = 'left' | 'right' | 'up' | 'down' | 'jump' | 'dash';
 
 export const KEY_ACTIONS: Readonly<Record<string, InputAction>> = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   Space: 'jump', KeyZ: 'jump', ArrowUp: 'jump',
+  KeyW: 'up', KeyS: 'down', ArrowDown: 'down',
   ShiftLeft: 'dash', ShiftRight: 'dash', KeyK: 'dash', KeyX: 'dash',
 };
 
@@ -30,7 +32,8 @@ export function createInput() {
     },
     sample(): InputFrame {
       const frame = {
-        left: held('left'), right: held('right'), jump: held('jump'), pressed, released,
+        left: held('left'), right: held('right'), up: held('up'), down: held('down'),
+        jump: held('jump'), pressed, released,
         dash: held('dash'), dashPressed,
       };
       pressed = false;

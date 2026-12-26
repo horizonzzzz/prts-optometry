@@ -17,6 +17,9 @@
 | `assets/m3/bg-rhodes-training.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 官方 `Avg_bg_bg_trainingcom.png` 生成的罗德岛战术训练中枢半像素背景 | 2026-12-26 | 768×432，64 色锁色 |
 | `assets/m3/recall-kaltsit.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 凯尔希立绘与官方四格漫画哭唧唧黑猫 Mon3tr 重绘的纯半像素拎猫回收画面 | 2026-12-26 | 384×288（192×144 整数 2×），96 色锁色 |
 | `assets/m3/portrait-*.png` | Antigravity Nano Banana（参考 PRTS 官方立绘） | 5 张 PRTS 通讯条半像素干员头像（极境/棘刺/凯尔希/博士/可露希尔） | 2026-12-26 | 96×96 × 5 张，96 色锁色 |
+| `assets/m3/bg-prts-core.png` | Pillow 程序化半像素绘制 | PRTS 底层核心隐藏房间的暗黑棱晶服务器阵列与线缆背景 | 2026-12-26 | 768×432，像素 2× 缩放 |
+| `assets/m3/portrait-priestess.png` | Pillow 半像素化 | 基于本仓库 `assets/prts-close.jpg` 制作的普瑞赛斯通讯头像 | 2026-12-26 | 96×96，32 色锁色 |
+| `assets/m3/priestess-stare.png` | Pillow 半像素化 + 色差扫描线 | 基于本仓库 `assets/prts-close.jpg` 制作的 PRTS 核心隐藏房微恐凝视彩蛋图 | 2026-12-26 | 480×270，40 色锁色 |
 
 ## 网上素材（官方 PRTS Wiki 同人非商用引用）
 
@@ -24,8 +27,13 @@
 
 | 文件 | 来源 | 许可 / 性质 | 下载日期 |
 |---|---|---|---|
+| `assets/m3/bg-rhodes-infirmary.png` | PRTS Wiki `Avg_bg_bg_rhodesinfirmary.png` | 鹰角网络官方游戏背景（半像素化，非商用二创） | 2026-12-26 |
+| `assets/m3/bg-rhodes-pipeway.png` | PRTS Wiki `Avg_bg_bg_rhodesengineeringroom.png` / 工程轮机廊 | 鹰角网络官方游戏背景（半像素化，非商用二创） | 2026-12-26 |
+| `assets/m3/bg-rhodes-command.png` | PRTS Wiki `Avg_bg_bg_rhodescom.png` | 鹰角网络官方游戏背景（半像素化，非商用二创） | 2026-12-26 |
 | `assets/m3/bg-rhodes-workshop.png` | PRTS Wiki `Avg_bg_bg_rhodesengineeringroom.png` | 鹰角网络官方游戏背景（半像素化，非商用二创） | 2026-12-26 |
 | `assets/m3/bg-rhodes-cargo.png` | PRTS Wiki `Avg_bg_bg_warehouse_2.png` | 鹰角网络官方游戏背景（半像素化，非商用二创） | 2026-12-26 |
 | `assets/m3/item-sanity.png` | PRTS Wiki `道具_应急理智顶液.png` (`https://media.prts.wiki/4/47/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
 | `assets/m3/item-device.png` | PRTS Wiki `道具_全新装置.png` (`https://media.prts.wiki/3/31/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
 | `assets/m3/item-originite.png` | PRTS Wiki `道具_至纯源石.png` (`https://media.prts.wiki/8/8a/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
+| `assets/m3/item-lmd.png` | PRTS Wiki `道具_龙门币.png` | 鹰角网络官方游戏素材（半像素化，非商用二创） | 2026-12-26 |
+| `assets/m3/item-orundum.png` | PRTS Wiki `道具_合成玉.png` | 鹰角网络官方游戏素材（半像素化，非商用二创） | 2026-12-26 |

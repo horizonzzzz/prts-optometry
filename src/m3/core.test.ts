@@ -6,7 +6,9 @@ import { createMovement, decideMovement, type MovementOptions } from './core/mov
 import {
   activateCheckpoint,
   activateRoomCheckpoint,
+  addLmd,
   applyDamage,
+  collectLmdById,
   collectOriginite,
   collectOriginiteById,
   createRun,
@@ -15,6 +17,7 @@ import {
   grantShield,
   healOrShield,
   markFakeGoalHit,
+  markPrtsCoreDiscovered,
   markThornsMet,
   retryRun,
   setSection,
@@ -23,20 +26,25 @@ import {
   unlockDoubleJump,
 } from './core/progress';
 import { RULES } from './core/rules';
+import { buyShopItem, canBuyShopItem, getShopItem, SHOP_CATALOG } from './core/shop';
 import { createStoryFeed, getActiveStoryLine, STORY_TRIGGERS, triggerStory, type StoryTriggerKey } from './core/story';
 import { DECK_LEVEL, DECK_ROWS, DECK_SECTIONS } from './world/deckLevel';
 import { overlaps, parseLevel, parseRoom, type Rect, type RoomLevel } from './world/level';
 import {
   INITIAL_ROOM_ID,
+  NORMAL_ROOM_COUNT,
   TOTAL_ORIGINITE_COUNT,
   WORLD_ROOMS,
   WORLD_ROOM_LIST,
+  WORLD_ROOM_ROW_MAP,
+  type RoomExit,
   type RoomId,
+  type WorldRoom,
 } from './world/worldMap';
 import { SANDBOX, SANDBOX_ROWS } from './world/sandbox';
 
 const idle: InputFrame = {
-  left: false, right: false, jump: false, pressed: false, released: false,
+  left: false, right: false, up: false, down: false, jump: false, pressed: false, released: false,
   dash: false, dashPressed: false,
 };
 const jump = { ...idle, jump: true, pressed: true };
@@ -274,7 +282,7 @@ describe('M3 input and run state', () => {
       metClosure: false,
       hitFakeGoal: false,
       originiteCount: 0,
-      totalOriginite: 6,
+      totalOriginite: 8,
       checkpointIndex: -1,
       zoneIndex: 0,
       sectionTitle: 'MED-01 · 医务室逃脱廊',
@@ -283,6 +291,13 @@ describe('M3 input and run state', () => {
       collectedOriginiteIds: [],
       visitedGreenhouse: false,
       visitedTraining: false,
+      lmd: RULES.startingLmd,
+      maxShield: 2,
+      purchasedShopItems: [],
+      hasRadar: false,
+      hasWindBoots: false,
+      collectedLmdIds: [],
+      discoveredPrtsCore: false,
     });
     expect(finishStep(createRun(), false, true).status).toBe('complete');
   });
@@ -303,7 +318,7 @@ describe('M3 damage, pickups and progression', () => {
       metClosure: false,
       hitFakeGoal: false,
       originiteCount: 0,
-      totalOriginite: 6,
+      totalOriginite: 8,
       checkpointIndex: -1,
       zoneIndex: 0,
       sectionTitle: 'MED-01 · 医务室逃脱廊',
@@ -312,8 +327,15 @@ describe('M3 damage, pickups and progression', () => {
       collectedOriginiteIds: [],
       visitedGreenhouse: false,
       visitedTraining: false,
+      lmd: RULES.startingLmd,
+      maxShield: 2,
+      purchasedShopItems: [],
+      hasRadar: false,
+      hasWindBoots: false,
+      collectedLmdIds: [],
+      discoveredPrtsCore: false,
     });
-    expect(TOTAL_ORIGINITE_COUNT).toBe(6);
+    expect(TOTAL_ORIGINITE_COUNT).toBe(8);
     expect(createRun(5).totalOriginite).toBe(5);
   });
   it('absorbs damage with shield first, then loses hp and recalls at zero', () => {
@@ -676,13 +698,14 @@ describe('M3 story feed', () => {
       'start', 'elysium_near', 'elysium_rescue', 'thorns_cameo', 'decoy_trap', 'goal_doctor',
       'invisible_trap', 'checkpoint', 'closure_near', 'closure_gift', 'falling_trap',
       'sunlit_deck', 'fake_doctor', 'originite_pickup', 'sanity_pickup',
-      'greenhouse_enter', 'training_enter',
+      'greenhouse_enter', 'training_enter', 'pipeway_enter', 'command_enter',
+      'prts_core_enter', 'prts_core_scare',
     ]));
-    expect(keys).toHaveLength(17);
+    expect(keys).toHaveLength(21);
     for (const key of keys) {
       const lines = STORY_TRIGGERS[key];
       expect(lines.length).toBeGreaterThan(0);
-      if (key === 'fake_doctor' || key === 'goal_doctor') expect(lines).toHaveLength(2);
+      if (key === 'fake_doctor' || key === 'goal_doctor' || key === 'prts_core_scare') expect(lines).toHaveLength(2);
       else expect(lines).toHaveLength(1);
       for (const line of lines) {
         expect(line.text).toMatch(/[\u4e00-\u9fff]/);
@@ -697,6 +720,20 @@ describe('M3 story feed', () => {
       speaker: 'closure', speakerName: '可露希尔', speakerCode: 'CLOSURE',
     });
     expect(STORY_TRIGGERS.closure_gift[0].text).toContain('冲刺器');
+    expect(STORY_TRIGGERS.closure_gift[0].text).toContain('Shift/K/X');
+    expect(STORY_TRIGGERS.closure_gift[0].text).toContain('E');
+    expect(STORY_TRIGGERS.pipeway_enter[0].speaker).toBe('prts');
+    expect(STORY_TRIGGERS.command_enter[0].speaker).toBe('kaltsit');
+    expect(STORY_TRIGGERS.prts_core_enter[0]).toMatchObject({
+      speaker: 'prts', text: '……未授权访问底层核心。建议立刻折返。', durationMs: 2500,
+    });
+    expect(STORY_TRIGGERS.prts_core_scare[0]).toMatchObject({
+      speaker: 'priestess', speakerName: '普瑞赛斯', speakerCode: 'PRIESTESS',
+      text: '……小东西，别乱碰我的终端。', durationMs: 2600,
+    });
+    expect(STORY_TRIGGERS.prts_core_scare[1]).toMatchObject({
+      speaker: 'kaltsit', text: 'M3！立刻撤离底层核心区！', durationMs: 2400,
+    });
     expect(STORY_TRIGGERS.fake_doctor[0].text).toContain('等身立牌');
     expect(STORY_TRIGGERS.goal_doctor[0].speaker).toBe('doctor');
     expect(STORY_TRIGGERS.goal_doctor[1].speaker).toBe('kaltsit');
@@ -728,7 +765,7 @@ describe('M3 story feed', () => {
   });
 });
 
-describe('M3 nine-room interconnected world', () => {
+describe('M3 thirteen-room metroidvania world', () => {
   const roomList = WORLD_ROOM_LIST;
   const bodyOf = (spawn: Readonly<{ x: number; y: number }>): Rect => ({
     x: spawn.x, y: spawn.y, width: RULES.bodyWidth, height: RULES.bodyHeight,
@@ -748,13 +785,18 @@ describe('M3 nine-room interconnected world', () => {
       && surface.y <= feet + 48
     ));
   };
+  const exitsOf = (room: WorldRoom, predicate: (exit: RoomExit) => boolean = () => true) => (
+    room.exits.filter(predicate)
+  );
 
-  it('parses all nine rooms with exact metadata and global marker totals', () => {
-    expect(roomList).toHaveLength(9);
-    expect(roomList.map((room) => room.id)).toEqual([
+  it('parses all thirteen rooms with exact metadata and global marker totals', () => {
+    expect(NORMAL_ROOM_COUNT).toBe(12);
+    expect(roomList).toHaveLength(13);
+    expect(new Set(roomList.map((room) => room.id))).toEqual(new Set<RoomId>([
       'med_corridor', 'central_hub', 'signal_shaft', 'lower_cargo', 'closure_workshop',
-      'greenhouse', 'training_room', 'sunlit_west', 'sunlit_bow',
-    ]);
+      'reactor_conduit', 'command_deck', 'pipeway', 'training_room', 'greenhouse',
+      'sunlit_west', 'sunlit_bow', 'prts_core',
+    ]));
     for (const room of roomList) {
       expect(WORLD_ROOMS[room.id]).toBe(room);
       expect(room.level.height).toBe(RULES.height);
@@ -764,41 +806,58 @@ describe('M3 nine-room interconnected world', () => {
       expect(room.level.width % RULES.tile).toBe(0);
     }
     expect(WORLD_ROOMS.med_corridor).toMatchObject({
-      title: 'MED-01 · 医务室逃脱廊', shortLabel: '医务室', theme: 'interior',
+      title: 'MED-01 · 医务室逃脱廊', shortLabel: '医务室', theme: 'infirmary',
       gridX: 0, gridY: 2, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.central_hub).toMatchObject({
-      title: 'HUB-02 · 舰体中层枢纽', shortLabel: '主枢纽', theme: 'interior',
+      title: 'HUB-02 · 主枢纽气闸', shortLabel: '主枢纽', theme: 'interior',
       gridX: 2, gridY: 1, gridW: 2, gridH: 2,
     });
+    expect(WORLD_ROOMS.greenhouse).toMatchObject({
+      title: 'GRN-03 · 温室种植区', shortLabel: '温室', theme: 'greenhouse',
+      gridX: 0, gridY: 1, gridW: 2, gridH: 1, enterStory: 'greenhouse_enter', hasWind: false,
+    });
     expect(WORLD_ROOMS.signal_shaft).toMatchObject({
-      title: 'SIGNAL-03 · 外廊信号桁架', shortLabel: '信号桁架', theme: 'hangar',
+      title: 'SIG-04 · 信号天线井', shortLabel: '信号井', theme: 'hangar',
       gridX: 4, gridY: 2, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.lower_cargo).toMatchObject({
-      title: 'CARGO-04 · 底层动力货舱', shortLabel: '底层货舱', theme: 'cargo',
+      title: 'CGO-05 · 下层货舱', shortLabel: '下层货舱', theme: 'cargo',
       gridX: 2, gridY: 3, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.closure_workshop).toMatchObject({
-      title: 'WORKSHOP-05 · 可露希尔工坊', shortLabel: '可露希尔工坊', theme: 'workshop',
+      title: 'SHP-06 · 可露希尔工坊', shortLabel: '工坊', theme: 'workshop',
       gridX: 4, gridY: 3, gridW: 2, gridH: 1,
     });
-    expect(WORLD_ROOMS.greenhouse).toMatchObject({
-      title: 'BIO-06 · 生态植物温室', shortLabel: '植物温室', theme: 'greenhouse',
-      gridX: 0, gridY: 1, gridW: 2, gridH: 1, enterStory: 'greenhouse_enter', hasWind: false,
+    expect(WORLD_ROOMS.reactor_conduit).toMatchObject({
+      title: 'PIPE-10 · 反应堆管路井', shortLabel: '管路井', theme: 'pipeway',
+      gridX: 6, gridY: 3, gridW: 2, gridH: 1, enterStory: 'pipeway_enter',
+    });
+    expect(WORLD_ROOMS.command_deck).toMatchObject({
+      title: 'CMD-08 · 舰桥指挥甲板', shortLabel: '指挥甲板', theme: 'command',
+      gridX: 6, gridY: 2, gridW: 2, gridH: 1, enterStory: 'command_enter',
     });
     expect(WORLD_ROOMS.training_room).toMatchObject({
-      title: 'TRAIN-07 · 舰桥训练中枢', shortLabel: '训练中枢', theme: 'training',
-      gridX: 4, gridY: 1, gridW: 2, gridH: 1, enterStory: 'training_enter', hasWind: false,
+      title: 'TRN-09 · 至高之术训练室', shortLabel: '训练室', theme: 'training',
+      gridX: 6, gridY: 1, gridW: 2, gridH: 1, enterStory: 'training_enter',
+    });
+    expect(WORLD_ROOMS.pipeway).toMatchObject({
+      title: 'STM-11 · 蒸汽管廊', shortLabel: '蒸汽管廊', theme: 'pipeway',
+      gridX: 4, gridY: 1, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.sunlit_west).toMatchObject({
       title: 'UPPERDECK-08 · 露天阳光甲板', shortLabel: '阳光甲板', theme: 'sunlit',
       gridX: 2, gridY: 0, gridW: 2, gridH: 1, enterStory: 'sunlit_deck', hasWind: true,
     });
     expect(WORLD_ROOMS.sunlit_bow).toMatchObject({
-      title: 'BOW-09 · 舰首晴空吊臂', shortLabel: '舰首吊臂', theme: 'sunlit',
+      title: 'BOW-12 · 舰首晴空吊臂', shortLabel: '舰首吊臂', theme: 'sunlit',
       gridX: 4, gridY: 0, gridW: 2, gridH: 1, hasWind: true,
     });
+    expect(WORLD_ROOMS.prts_core).toMatchObject({
+      title: 'PRTS-00 · 底层核心', shortLabel: 'PRTS 核心', theme: 'prts_core',
+      gridX: 0, gridY: 3, gridW: 2, gridH: 1, secret: true, enterStory: 'prts_core_enter',
+    });
+    expect(roomList.filter((room) => room.secret).map((room) => room.id)).toEqual(['prts_core']);
 
     const levels = roomList.map((room) => room.level);
     const count = (pick: (level: RoomLevel) => number) => levels.reduce((sum, level) => sum + pick(level), 0);
@@ -808,25 +867,58 @@ describe('M3 nine-room interconnected world', () => {
     expect(count((level) => (level.thorns ? 1 : 0))).toBe(1);
     expect(count((level) => (level.closure ? 1 : 0))).toBe(1);
     expect(count((level) => (level.fakeGoal ? 1 : 0))).toBe(1);
-    expect(count((level) => level.checkpoints.length)).toBe(3);
-    expect(count((level) => level.originitePickups.length)).toBe(6);
-    expect(TOTAL_ORIGINITE_COUNT).toBe(6);
+    expect(count((level) => (level.prtsCore ? 1 : 0))).toBe(1);
+    expect(count((level) => level.checkpoints.length)).toBe(4);
+    expect(count((level) => level.originitePickups.length)).toBe(8);
+    expect(TOTAL_ORIGINITE_COUNT).toBe(8);
     expect(WORLD_ROOMS.med_corridor.level.spawn).toBeDefined();
     expect(WORLD_ROOMS.sunlit_bow.level.goal).toBeDefined();
     expect(WORLD_ROOMS.signal_shaft.level.elysium).toBeDefined();
     expect(WORLD_ROOMS.training_room.level.thorns).toBeDefined();
     expect(WORLD_ROOMS.closure_workshop.level.closure).toBeDefined();
     expect(WORLD_ROOMS.sunlit_west.level.fakeGoal).toBeDefined();
+    expect(WORLD_ROOMS.prts_core.level.prtsCore).toBeDefined();
     expect(roomList.filter((room) => room.hasWind).map((room) => room.id).sort())
       .toEqual(['sunlit_bow', 'sunlit_west']);
     expect(INITIAL_ROOM_ID).toBe('med_corridor');
+
+    for (const room of roomList) {
+      if (room.id === 'prts_core') expect(room.level.lamps.length).toBeLessThanOrEqual(3);
+      else expect(room.level.lamps.length).toBeGreaterThanOrEqual(1);
+    }
+
+    expect(WORLD_ROOMS.greenhouse.level.vines.length).toBeGreaterThan(0);
+    expect(WORLD_ROOMS.sunlit_bow.level.vines.length).toBeGreaterThan(0);
+    for (const id of ['central_hub', 'greenhouse', 'reactor_conduit', 'pipeway'] as const) {
+      expect(WORLD_ROOMS[id].level.updrafts.length).toBeGreaterThan(0);
+    }
+    for (const id of ['signal_shaft', 'closure_workshop', 'training_room', 'command_deck', 'sunlit_west'] as const) {
+      expect(WORLD_ROOMS[id].level.springs.length).toBeGreaterThan(0);
+    }
+    for (const id of ['lower_cargo', 'closure_workshop', 'reactor_conduit'] as const) {
+      expect(WORLD_ROOMS[id].level.conveyorsRight.length).toBeGreaterThan(0);
+    }
+    for (const id of ['lower_cargo', 'reactor_conduit', 'pipeway'] as const) {
+      expect(WORLD_ROOMS[id].level.conveyorsLeft.length).toBeGreaterThan(0);
+    }
+    for (const id of ['med_corridor', 'central_hub', 'greenhouse', 'signal_shaft', 'lower_cargo',
+      'closure_workshop', 'reactor_conduit', 'command_deck', 'training_room', 'pipeway', 'sunlit_west'] as const) {
+      expect(WORLD_ROOMS[id].level.lmdPickups.length).toBeGreaterThan(0);
+    }
+    for (const id of ['lower_cargo', 'reactor_conduit', 'command_deck', 'training_room', 'pipeway', 'sunlit_west', 'sunlit_bow'] as const) {
+      expect((WORLD_ROOMS[id].movingPlatforms ?? []).length).toBeGreaterThan(0);
+    }
+    expect(WORLD_ROOMS.lower_cargo.level.lmdPickups.length).toBeGreaterThanOrEqual(2);
+    expect(WORLD_ROOMS.greenhouse.level.lmdPickups.length).toBeGreaterThanOrEqual(2);
+    expect(WORLD_ROOMS.reactor_conduit.level.lmdPickups.length).toBeGreaterThanOrEqual(2);
+    expect(WORLD_ROOMS.command_deck.level.lmdPickups.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('keeps minimap grid cells inside 6×4, non-overlapping and aligned with every exit', () => {
+  it('keeps minimap grid cells inside 8×4, non-overlapping and touching at every exit', () => {
     for (const room of roomList) {
       expect(room.gridX).toBeGreaterThanOrEqual(0);
       expect(room.gridY).toBeGreaterThanOrEqual(0);
-      expect(room.gridX + room.gridW).toBeLessThanOrEqual(6);
+      expect(room.gridX + room.gridW).toBeLessThanOrEqual(8);
       expect(room.gridY + room.gridH).toBeLessThanOrEqual(4);
       for (const other of roomList) {
         if (other === room) continue;
@@ -836,29 +928,35 @@ describe('M3 nine-room interconnected world', () => {
       }
       for (const exit of room.exits) {
         const target = WORLD_ROOMS[exit.targetRoom];
-        if (exit.side === 'left') expect(target.gridX + target.gridW).toBe(room.gridX);
-        if (exit.side === 'right') expect(target.gridX).toBe(room.gridX + room.gridW);
-        if (exit.side === 'top') expect(target.gridY + target.gridH).toBe(room.gridY);
-        if (exit.side === 'bottom') expect(target.gridY).toBe(room.gridY + room.gridH);
+        const touches = (
+          (exit.side === 'left' && target.gridX + target.gridW === room.gridX && target.gridY < room.gridY + room.gridH && target.gridY + target.gridH > room.gridY)
+          || (exit.side === 'right' && target.gridX === room.gridX + room.gridW && target.gridY < room.gridY + room.gridH && target.gridY + target.gridH > room.gridY)
+          || (exit.side === 'top' && target.gridY + target.gridH === room.gridY && target.gridX < room.gridX + room.gridW && target.gridX + target.gridW > room.gridX)
+          || (exit.side === 'bottom' && target.gridY === room.gridY + room.gridH && target.gridX < room.gridX + room.gridW && target.gridX + target.gridW > room.gridX)
+        );
+        expect(touches).toBe(true);
       }
     }
   });
 
-  it('keeps the world connected from the first room and able to return to the hub', () => {
-    const neighbors = new Map<RoomId, Set<RoomId>>();
-    for (const room of roomList) neighbors.set(room.id, new Set());
-    for (const room of roomList) {
-      for (const exit of room.exits) {
-        expect(WORLD_ROOMS[exit.targetRoom]).toBeDefined();
-        neighbors.get(room.id)!.add(exit.targetRoom);
+  it('proves dash-gated progression order and a fully connected world', () => {
+    const neighbors = (allowDash: boolean): Map<RoomId, Set<RoomId>> => {
+      const map = new Map<RoomId, Set<RoomId>>();
+      for (const room of roomList) map.set(room.id, new Set());
+      for (const room of roomList) {
+        for (const exit of room.exits) {
+          if (!allowDash && exit.requiresDash) continue;
+          map.get(room.id)!.add(exit.targetRoom);
+        }
       }
-    }
-    const reachableFrom = (start: RoomId): Set<RoomId> => {
+      return map;
+    };
+    const reachable = (graph: Map<RoomId, Set<RoomId>>, start: RoomId): Set<RoomId> => {
       const seen = new Set<RoomId>([start]);
       const queue: RoomId[] = [start];
       while (queue.length > 0) {
         const current = queue.shift()!;
-        for (const next of neighbors.get(current) ?? []) {
+        for (const next of graph.get(current) ?? []) {
           if (seen.has(next)) continue;
           seen.add(next);
           queue.push(next);
@@ -866,13 +964,74 @@ describe('M3 nine-room interconnected world', () => {
       }
       return seen;
     };
-    const fromStart = reachableFrom(INITIAL_ROOM_ID);
-    for (const room of roomList) expect(fromStart.has(room.id)).toBe(true);
-    for (const room of roomList) expect(reachableFrom(room.id).has('central_hub')).toBe(true);
-    for (const room of roomList) {
-      if (room.id === 'central_hub') continue;
-      expect(neighbors.get(room.id)!.size).toBeGreaterThan(0);
+
+    const noDash = reachable(neighbors(false), INITIAL_ROOM_ID);
+    for (const id of ['med_corridor', 'central_hub', 'greenhouse', 'signal_shaft', 'lower_cargo', 'closure_workshop', 'prts_core'] as const) {
+      expect(noDash.has(id)).toBe(true);
     }
+    for (const id of ['training_room', 'reactor_conduit', 'command_deck', 'pipeway', 'sunlit_west', 'sunlit_bow'] as const) {
+      expect(noDash.has(id)).toBe(false);
+    }
+
+    const allGraph = neighbors(true);
+    const fromStart = reachable(allGraph, INITIAL_ROOM_ID);
+    for (const room of roomList) expect(fromStart.has(room.id)).toBe(true);
+    for (const room of roomList) expect(reachable(allGraph, room.id).has('central_hub')).toBe(true);
+    for (const room of roomList) {
+      expect(room.exits.length).toBeGreaterThan(0);
+      expect(allGraph.get(room.id)!.size).toBeGreaterThan(0);
+    }
+    expect(exitsOf(WORLD_ROOMS.central_hub, (exit) => exit.id === 'east_high')[0]).toMatchObject({ requiresDash: true, targetRoom: 'pipeway' });
+    expect(exitsOf(WORLD_ROOMS.central_hub, (exit) => exit.id === 'north')[0]).toMatchObject({ requiresDash: true, targetRoom: 'sunlit_west' });
+    expect(exitsOf(WORLD_ROOMS.signal_shaft, (exit) => exit.id === 'east')[0]).toMatchObject({ requiresDash: true, targetRoom: 'command_deck' });
+    expect(exitsOf(WORLD_ROOMS.closure_workshop, (exit) => exit.id === 'east')[0]).toMatchObject({ requiresDash: true, targetRoom: 'reactor_conduit' });
+    expect(exitsOf(WORLD_ROOMS.pipeway, (exit) => exit.id === 'north')[0]).toMatchObject({ requiresDash: true, targetRoom: 'sunlit_bow' });
+    expect(exitsOf(WORLD_ROOMS.lower_cargo, (exit) => exit.id === 'west_secret')[0]).toMatchObject({
+      hidden: true, targetRoom: 'prts_core', side: 'left',
+    });
+  });
+
+  it('keeps prts_core completely reward-free and hazard-free', () => {
+    const core = WORLD_ROOMS.prts_core;
+    const level = core.level;
+    expect(level.prtsCore).toBeDefined();
+    expect(level.spawn).toBeUndefined();
+    expect(level.goal).toBeUndefined();
+    expect(level.elysium).toBeUndefined();
+    expect(level.thorns).toBeUndefined();
+    expect(level.closure).toBeUndefined();
+    expect(level.fakeGoal).toBeUndefined();
+    expect(level.originitePickups).toEqual([]);
+    expect(level.lmdPickups).toEqual([]);
+    expect(level.sanityPickups).toEqual([]);
+    expect(level.shieldPickups).toEqual([]);
+    expect(level.checkpoints).toEqual([]);
+    expect(level.hazards).toEqual([]);
+    expect(level.decoys).toEqual([]);
+    expect(level.invisibles).toEqual([]);
+    expect(level.fallingTraps).toEqual([]);
+    expect(level.vines).toEqual([]);
+    expect(level.updrafts).toEqual([]);
+    expect(level.springs).toEqual([]);
+    expect(level.conveyorsRight).toEqual([]);
+    expect(level.conveyorsLeft).toEqual([]);
+    expect(level.originitePickups.length).toBe(0);
+    const rows = WORLD_ROOM_ROW_MAP.prts_core;
+    const joined = rows.join('');
+    expect(joined).not.toMatch(/[O$HAK^BFITECDSG]/);
+    expect((joined.match(/R/g) ?? []).length).toBe(1);
+    const coreRow = rows[22];
+    const coreCol = coreRow.indexOf('R');
+    expect(rows[22]?.length).toBe(72);
+    expect(coreCol).toBeGreaterThanOrEqual(10);
+    expect(coreCol).toBeLessThanOrEqual(18);
+    for (let y = 21; y <= 23; y += 1) expect(rows[y].endsWith('.')).toBe(true);
+    expect(core.exits).toEqual([
+      expect.objectContaining({
+        id: 'east', side: 'right', targetRoom: 'lower_cargo',
+        targetSpawn: { x: 48, y: 358 },
+      }),
+    ]);
   });
 
   it('guarantees safe target spawns and unblocked edge zones for every exit', () => {
@@ -939,6 +1098,50 @@ describe('M3 nine-room interconnected world', () => {
     }
   });
 
+  it('keeps every dash-locked chasm exactly 19 tiles wide', () => {
+    const chasms: ReadonlyArray<{ roomId: RoomId; row: number; start: number }> = [
+      { roomId: 'central_hub', row: 11, start: 25 },
+      { roomId: 'central_hub', row: 11, start: 52 },
+      { roomId: 'signal_shaft', row: 24, start: 73 },
+      { roomId: 'closure_workshop', row: 24, start: 73 },
+      { roomId: 'training_room', row: 24, start: 60 },
+      { roomId: 'pipeway', row: 24, start: 60 },
+      { roomId: 'sunlit_west', row: 24, start: 76 },
+      { roomId: 'sunlit_bow', row: 24, start: 66 },
+    ];
+    for (const { roomId, row, start } of chasms) {
+      const gap = WORLD_ROOM_ROW_MAP[roomId][row].slice(start, start + 19);
+      expect(gap).toHaveLength(19);
+      expect(gap).toMatch(/^[.^]+$/);
+      expect(WORLD_ROOM_ROW_MAP[roomId][row][start - 1]).not.toBe('.');
+      expect(WORLD_ROOM_ROW_MAP[roomId][row][start + 19]).not.toBe('.');
+      expect((19 * RULES.tile)).toBe(304);
+    }
+  });
+
+  it('keeps moving platforms in bounds, clear of solids and hazards across their sweep', () => {
+    for (const room of roomList) {
+      for (const platform of room.movingPlatforms ?? []) {
+        expect(platform.width).toBeGreaterThan(0);
+        for (let step = 0; step <= 16; step += 1) {
+          const offset = Math.sin(step * 0.6 + (platform.phase ?? 0)) * platform.range;
+          const rect: Rect = {
+            x: platform.x + (platform.axis === 'x' ? offset : 0),
+            y: platform.y + (platform.axis === 'y' ? offset : 0),
+            width: platform.width,
+            height: 16,
+          };
+          expect(rect.x).toBeGreaterThanOrEqual(0);
+          expect(rect.y).toBeGreaterThanOrEqual(0);
+          expect(rect.x + rect.width).toBeLessThanOrEqual(room.level.width);
+          expect(rect.y + rect.height).toBeLessThanOrEqual(room.level.height);
+          expect(room.level.solids.some((solid) => overlaps(rect, solid))).toBe(false);
+          expect(room.level.hazards.some((hazard) => overlaps(rect, hazard))).toBe(false);
+        }
+      }
+    }
+  });
+
   it('validates parseRoom shapes, optional markers, checkpoint sorting and spawn overlap', () => {
     const noMarkers = SANDBOX_ROWS.map((row) => row.replace('S', '.').replace('G', '.'));
     const bare = parseRoom(noMarkers);
@@ -997,7 +1200,7 @@ describe('M3 multi-room run progress', () => {
     expect(collectOriginiteById(first, 'med_corridor:0')).toBe(first);
     const second = collectOriginiteById(first, 'greenhouse:0');
     expect(second).toMatchObject({ originiteCount: 2, collectedOriginiteIds: ['med_corridor:0', 'greenhouse:0'] });
-    expect(second.totalOriginite).toBe(6);
+    expect(second.totalOriginite).toBe(8);
     expect(second.originiteCount).toBe(second.collectedOriginiteIds.length);
     expect(collectOriginiteById(collectOriginiteById(second, 'training_room:0'), 'training_room:0').originiteCount).toBe(3);
   });
@@ -1117,5 +1320,326 @@ describe('M3 world physical reachability', () => {
     );
     expect(started.state.dashCooldown).toBe(RULES.destrezaDashCooldownFrames);
     expect(RULES.destrezaDashCooldownFrames).toBeLessThan(RULES.dashCooldownFrames);
+  });
+});
+
+describe('M3 extended input and environmental movement', () => {
+  it('maps W/S and ArrowDown and samples up/down state', () => {
+    expect(KEY_ACTIONS).toMatchObject({
+      KeyW: 'up', KeyS: 'down', ArrowDown: 'down', ArrowUp: 'jump',
+    });
+    const input = createInput();
+    input.set('KeyW', 'up', true);
+    input.set('ArrowDown', 'down', true);
+    expect(input.sample()).toMatchObject({ up: true, down: true });
+    input.set('KeyW', 'up', false);
+    expect(input.sample()).toMatchObject({ up: false, down: true });
+    input.clear();
+    expect(input.sample()).toEqual(idle);
+  });
+
+  it('grabs, climbs, jumps and dashes on vines', () => {
+    const grabbed = decideMovement(
+      { ...createMovement(), airJumpUsed: true, airDashUsed: true, coyote: 4, hold: 5, cut: true },
+      { ...idle, up: true },
+      false,
+      0,
+      false,
+      { onVine: true },
+    );
+    expect(grabbed).toMatchObject({ climbing: true, dashing: false });
+    expect(grabbed.vy).toBeCloseTo(-RULES.climbSpeed * 60);
+    expect(grabbed.state).toMatchObject({
+      climbing: true, airJumpUsed: false, airDashUsed: false, coyote: 0, hold: 0, cut: false,
+    });
+
+    const climbing = decideMovement(
+      createMovement(),
+      { ...idle, down: true, right: true },
+      false,
+      100,
+      false,
+      { onVine: true },
+    );
+    expect(climbing).toMatchObject({ climbing: true, dashing: false });
+    expect(climbing.vx).toBeCloseTo(RULES.climbHorizSpeed * 60);
+    expect(climbing.vy).toBeCloseTo(RULES.climbSpeed * 60);
+    expect(climbing.state.wasGrounded).toBe(false);
+
+    const jumped = decideMovement(
+      grabbed.state,
+      { ...idle, jump: true, pressed: true, right: true },
+      false,
+      0,
+      false,
+      { onVine: true, speedMultiplier: RULES.bootsSpeedMultiplier, windVx: 30 },
+    );
+    expect(jumped.climbing).toBe(false);
+    expect(jumped.dashing).toBe(false);
+    expect(jumped.vy).toBeCloseTo(-RULES.jump * 60);
+    expect(jumped.vx).toBeCloseTo(RULES.runSpeed * RULES.bootsSpeedMultiplier * 60 + 30);
+    expect(jumped.state).toMatchObject({ climbing: false, hold: 0, cut: false, buffer: 0 });
+
+    const dashed = decideMovement(
+      grabbed.state,
+      { ...idle, dashPressed: true },
+      false,
+      0,
+      false,
+      { onVine: true, hasDash: true },
+    );
+    expect(dashed).toMatchObject({ climbing: false, dashing: true });
+    expect(dashed.state.climbing).toBe(false);
+    expect(dashed.vy).toBe(0);
+    expect(Math.abs(dashed.vx)).toBeCloseTo(RULES.dashSpeed * 60);
+
+    const released = decideMovement(grabbed.state, idle, false, 0, false, { onVine: false });
+    expect(released).toMatchObject({ climbing: false, dashing: false });
+    expect(released.state.climbing).toBe(false);
+  });
+
+  it('applies updraft lift, conveyor and speed multipliers', () => {
+    const lift = decideMovement(createMovement(), idle, false, 0, false, { inUpdraft: true });
+    expect(lift.vy).toBeCloseTo(-RULES.updraftAccel * 60);
+
+    const boosted = decideMovement(
+      createMovement(),
+      { ...idle, up: true },
+      false,
+      -400,
+      false,
+      { inUpdraft: true },
+    );
+    expect(boosted.vy).toBeCloseTo(-RULES.updraftBoostRise * 60);
+
+    const sink = decideMovement(
+      createMovement(),
+      { ...idle, down: true },
+      false,
+      0,
+      false,
+      { inUpdraft: true },
+    );
+    expect(sink.vy).toBeGreaterThanOrEqual(0);
+
+    const convey = decideMovement(
+      createMovement(),
+      idle,
+      true,
+      0,
+      false,
+      { conveyorVx: RULES.conveyorSpeed * 60, windVx: -20 },
+    );
+    expect(convey.vx).toBeCloseTo(RULES.conveyorSpeed * 60 - 20);
+
+    const boots = decideMovement(
+      createMovement(),
+      { ...idle, right: true },
+      true,
+      0,
+      false,
+      { speedMultiplier: RULES.bootsSpeedMultiplier },
+    );
+    expect(boots.vx).toBeCloseTo(RULES.runSpeed * 60 * RULES.bootsSpeedMultiplier);
+  });
+});
+
+describe('M3 closure shop', () => {
+  it('defines five catalog items with exact prices and repeatability', () => {
+    expect(SHOP_CATALOG).toHaveLength(5);
+    expect(SHOP_CATALOG.map((item) => item.id)).toEqual([
+      'emergency_potion', 'armor_plate', 'shield_capacitor', 'prts_radar', 'wind_boots',
+    ]);
+    expect(getShopItem('emergency_potion')).toEqual({
+      id: 'emergency_potion', name: '应急理智顶液', code: 'SANITY-MAX',
+      desc: '立即回满生命；满血时额外补充 1 层护盾', price: 120, repeatable: true, icon: 'sanity',
+    });
+    expect(getShopItem('armor_plate')).toMatchObject({
+      name: '罗德岛防弹甲板', code: 'ARMOR-MK2', price: 250, repeatable: false, icon: 'device',
+    });
+    expect(getShopItem('shield_capacitor')).toMatchObject({
+      name: '护盾扩容电容', code: 'SHIELD-CAP', price: 300, repeatable: false, icon: 'device',
+    });
+    expect(getShopItem('prts_radar')).toMatchObject({
+      name: 'PRTS 全舰探矿芯片', code: 'PRTS-SCAN', price: 220, repeatable: false, icon: 'orundum',
+    });
+    expect(getShopItem('wind_boots')).toMatchObject({
+      name: '磁力防滑猫爪靴', code: 'MAG-PAWS', price: 280, repeatable: false, icon: 'originite',
+    });
+  });
+
+  it('blocks owned items, full vitals and insufficient LMD in order', () => {
+    const base = createRun();
+    expect(canBuyShopItem(base, 'emergency_potion')).toEqual({ ok: false, reason: 'insufficient_lmd' });
+    expect(canBuyShopItem({ ...base, lmd: 2000, shield: 2 }, 'emergency_potion')).toEqual({ ok: false, reason: 'full_vitals' });
+    expect(canBuyShopItem({ ...base, hp: 2, lmd: 120 }, 'emergency_potion')).toEqual({ ok: true });
+    expect(canBuyShopItem({ ...base, hp: 2, lmd: 119 }, 'emergency_potion')).toEqual({ ok: false, reason: 'insufficient_lmd' });
+    expect(canBuyShopItem(base, 'armor_plate')).toEqual({ ok: false, reason: 'insufficient_lmd' });
+    const owned = buyShopItem({ ...base, lmd: 1000 }, 'armor_plate');
+    expect(owned.bought).toBe(true);
+    expect(canBuyShopItem(owned.run, 'armor_plate')).toEqual({ ok: false, reason: 'already_owned' });
+    const repeat = buyShopItem(owned.run, 'armor_plate');
+    expect(repeat).toEqual({ run: owned.run, bought: false, reason: 'already_owned' });
+  });
+
+  it('deducts LMD and applies every shop effect', () => {
+    const rich = { ...createRun(), lmd: 2000 };
+    const potionDamaged = buyShopItem({ ...rich, hp: 1, shield: 0 }, 'emergency_potion');
+    expect(potionDamaged).toMatchObject({ bought: true });
+    expect(potionDamaged.run).toMatchObject({ lmd: 1880, hp: 3, shield: 0, purchasedShopItems: [] });
+    const potionShield = buyShopItem(potionDamaged.run, 'emergency_potion');
+    expect(potionShield.run).toMatchObject({ lmd: 1760, hp: 3, shield: 1, purchasedShopItems: [] });
+    expect(buyShopItem(potionShield.run, 'emergency_potion').run).toMatchObject({ lmd: 1640, shield: 2 });
+    expect(buyShopItem({ ...potionShield.run, lmd: 2000, shield: 2 }, 'emergency_potion')).toMatchObject({
+      bought: false, reason: 'full_vitals',
+    });
+
+    const armor = buyShopItem({ ...rich, hp: 2 }, 'armor_plate');
+    expect(armor.run).toMatchObject({ lmd: 1750, maxHp: 4, hp: 3, purchasedShopItems: ['armor_plate'] });
+
+    const capacitor = buyShopItem(rich, 'shield_capacitor');
+    expect(capacitor.run).toMatchObject({
+      lmd: 1700, maxShield: 3, shield: 2, purchasedShopItems: ['shield_capacitor'],
+    });
+
+    const radar = buyShopItem(rich, 'prts_radar');
+    expect(radar.run).toMatchObject({ lmd: 1780, hasRadar: true, purchasedShopItems: ['prts_radar'] });
+
+    const boots = buyShopItem(rich, 'wind_boots');
+    expect(boots.run).toMatchObject({ lmd: 1720, hasWindBoots: true, purchasedShopItems: ['wind_boots'] });
+
+    expect(buyShopItem({ ...createRun(), lmd: 50, hp: 2 }, 'emergency_potion')).toEqual({
+      run: { ...createRun(), lmd: 50, hp: 2 }, bought: false, reason: 'insufficient_lmd',
+    });
+  });
+});
+
+describe('M3 LMD pickups, discovery rewards and secret discovery', () => {
+  it('adds LMD and clamps at zero', () => {
+    const base = createRun();
+    expect(base.lmd).toBe(100);
+    expect(addLmd(base, 0)).toBe(base);
+    expect(addLmd(base, 150).lmd).toBe(250);
+    expect(addLmd(base, -999).lmd).toBe(0);
+  });
+
+  it('collects each LMD pickup once with default and custom amounts', () => {
+    const base = createRun();
+    const first = collectLmdById(base, 'med_corridor:0');
+    expect(first).toMatchObject({ lmd: 250, collectedLmdIds: ['med_corridor:0'] });
+    expect(collectLmdById(first, 'med_corridor:0')).toBe(first);
+    const custom = collectLmdById(first, 'lower_cargo:1', 25);
+    expect(custom).toMatchObject({ lmd: 275, collectedLmdIds: ['med_corridor:0', 'lower_cargo:1'] });
+  });
+
+  it('grants room discovery LMD except for prts_core and tracks secret discovery', () => {
+    const start = createRun();
+    const hub = enterRoom(start, 'central_hub', 'HUB-02 · 主枢纽气闸', 0);
+    expect(hub).toMatchObject({
+      lmd: 150,
+      visitedRooms: ['med_corridor', 'central_hub'],
+      currentRoomId: 'central_hub',
+    });
+    expect(enterRoom(hub, 'central_hub', 'HUB-02 · 主枢纽气闸', 0)).toBe(hub);
+    const core = enterRoom(hub, 'prts_core', 'PRTS-00 · 底层核心', 0);
+    expect(core).toMatchObject({
+      lmd: 150,
+      currentRoomId: 'prts_core',
+      visitedRooms: ['med_corridor', 'central_hub', 'prts_core'],
+      discoveredPrtsCore: false,
+    });
+    const discovered = markPrtsCoreDiscovered(core);
+    expect(discovered.discoveredPrtsCore).toBe(true);
+    expect(markPrtsCoreDiscovered(discovered)).toBe(discovered);
+  });
+
+  it('grants operator LMD bonuses once and respects expanded maxShield', () => {
+    const base = createRun();
+    const dj = unlockDoubleJump(base);
+    expect(dj).toMatchObject({ lmd: 250, hasDoubleJump: true, rescuedElysium: true });
+    expect(unlockDoubleJump(dj)).toBe(dj);
+    const gear = unlockClosureGear(base);
+    expect(gear).toMatchObject({ lmd: 250, hasDash: true, metClosure: true });
+    expect(unlockClosureGear(gear)).toBe(gear);
+    const thorns = markThornsMet(base);
+    expect(thorns).toMatchObject({ lmd: 250, metThorns: true, maxHp: 4, hp: 4 });
+    expect(markThornsMet(thorns)).toBe(thorns);
+
+    const expanded = { ...base, maxShield: 3, shield: 2 };
+    expect(healOrShield(expanded)).toMatchObject({ granted: 'shield' });
+    expect(healOrShield(expanded).run.shield).toBe(3);
+    expect(grantShield(expanded).shield).toBe(3);
+    expect(unlockClosureGear(expanded).shield).toBe(3);
+    expect(markThornsMet(expanded).shield).toBe(3);
+  });
+});
+
+describe('M3 environmental tile parsers', () => {
+  it('parses vines, updrafts, springs, conveyors, LMD and prtsCore', () => {
+    const rows = Array.from({ length: 27 }, (_, y) => (
+      y === 0 || y === 26 ? '#'.repeat(48) : `#${'.'.repeat(46)}#`
+    ));
+    const put = (row: number, col: number, ch: string) => {
+      rows[row] = `${rows[row].slice(0, col)}${ch}${rows[row].slice(col + 1)}`;
+    };
+    put(24, 2, 'S');
+    put(1, 5, 'V');
+    put(1, 7, 'U');
+    put(1, 9, 'P');
+    put(1, 11, '>');
+    put(1, 13, '<');
+    put(1, 15, '$');
+    put(24, 20, 'G');
+    put(2, 30, 'R');
+    put(2, 35, 'R');
+    expect(() => parseLevel(rows)).toThrow('PRTS 核心点必须唯一');
+    rows[2] = `${rows[2].slice(0, 35)}.${rows[2].slice(36)}`;
+    const level = parseLevel(rows);
+    expect(level.vines).toEqual([{ x: 5 * RULES.tile, y: RULES.tile, width: RULES.tile, height: RULES.tile }]);
+    expect(level.updrafts).toHaveLength(1);
+    expect(level.springs).toHaveLength(1);
+    expect(level.conveyorsRight).toHaveLength(1);
+    expect(level.conveyorsLeft).toHaveLength(1);
+    expect(level.lmdPickups).toHaveLength(1);
+    expect(level.prtsCore).toEqual({ x: 30 * RULES.tile, y: 2 * RULES.tile, width: RULES.tile, height: RULES.tile });
+    expect(level.spawn).toEqual({
+      x: 2 * RULES.tile + (RULES.tile - RULES.bodyWidth) / 2,
+      y: 24 * RULES.tile + RULES.tile - RULES.bodyHeight,
+    });
+    expect(level.goal).toBeDefined();
+  });
+});
+
+describe('M3 room dimensions and sunlit floor clearance', () => {
+  it('matches exact column widths and leaves sunlit floor rows clear', () => {
+    const widths: Record<RoomId, number> = {
+      med_corridor: 72,
+      central_hub: 104,
+      greenhouse: 108,
+      signal_shaft: 104,
+      lower_cargo: 100,
+      closure_workshop: 104,
+      reactor_conduit: 104,
+      command_deck: 104,
+      training_room: 104,
+      pipeway: 104,
+      sunlit_west: 120,
+      sunlit_bow: 112,
+      prts_core: 72,
+    };
+    for (const room of WORLD_ROOM_LIST) {
+      const rows = WORLD_ROOM_ROW_MAP[room.id];
+      expect(rows).toHaveLength(27);
+      for (const row of rows) expect(row).toHaveLength(widths[room.id]);
+    }
+    expect(WORLD_ROOM_ROW_MAP.sunlit_west[26]).toBe('.'.repeat(120));
+    expect(WORLD_ROOM_ROW_MAP.sunlit_bow[26]).toBe('.'.repeat(112));
+    expect(WORLD_ROOMS.sunlit_west.hasWind).toBe(true);
+    expect(WORLD_ROOMS.sunlit_bow.hasWind).toBe(true);
+  });
+
+  it('keeps lower_cargo secret tunnel rows open at the false wall', () => {
+    const rows = WORLD_ROOM_ROW_MAP.lower_cargo;
+    for (const y of [21, 22, 23]) expect(rows[y][0]).toBe('.');
   });
 });

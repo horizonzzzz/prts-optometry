@@ -21,6 +21,13 @@ export type RoomLevel = Readonly<{
   sanityPickups: readonly Rect[];
   shieldPickups: readonly Rect[];
   originitePickups: readonly Rect[];
+  vines: readonly Rect[];
+  updrafts: readonly Rect[];
+  springs: readonly Rect[];
+  conveyorsRight: readonly Rect[];
+  conveyorsLeft: readonly Rect[];
+  lmdPickups: readonly Rect[];
+  prtsCore?: Rect;
 }>;
 
 export type Level = RoomLevel & Readonly<{
@@ -47,6 +54,13 @@ function parseRows(rows: readonly string[]): RoomLevel {
   const sanityPickups: Rect[] = [];
   const shieldPickups: Rect[] = [];
   const originitePickups: Rect[] = [];
+  const vines: Rect[] = [];
+  const updrafts: Rect[] = [];
+  const springs: Rect[] = [];
+  const conveyorsRight: Rect[] = [];
+  const conveyorsLeft: Rect[] = [];
+  const lmdPickups: Rect[] = [];
+  let prtsCore: Rect | undefined;
   let spawn: RoomLevel['spawn'];
   let goal: Rect | undefined;
   let elysium: Rect | undefined;
@@ -68,6 +82,16 @@ function parseRows(rows: readonly string[]): RoomLevel {
       case 'H': sanityPickups.push(rect); break;
       case 'A': shieldPickups.push(rect); break;
       case 'O': originitePickups.push(rect); break;
+      case 'V': vines.push(rect); break;
+      case 'U': updrafts.push(rect); break;
+      case 'P': springs.push(rect); break;
+      case '>': conveyorsRight.push(rect); break;
+      case '<': conveyorsLeft.push(rect); break;
+      case '$': lmdPickups.push(rect); break;
+      case 'R':
+        if (prtsCore) throw new Error('PRTS 核心点必须唯一');
+        prtsCore = rect;
+        break;
       case 'E':
         if (elysium) throw new Error('极境救援点必须唯一');
         elysium = rect;
@@ -123,6 +147,13 @@ function parseRows(rows: readonly string[]): RoomLevel {
     sanityPickups,
     shieldPickups,
     originitePickups,
+    vines,
+    updrafts,
+    springs,
+    conveyorsRight,
+    conveyorsLeft,
+    lmdPickups,
+    ...(prtsCore ? { prtsCore } : {}),
     ...(spawn ? { spawn } : {}),
     ...(goal ? { goal } : {}),
     ...(elysium ? { elysium } : {}),

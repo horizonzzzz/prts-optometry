@@ -1,5 +1,6 @@
 import type { RoomId } from '../world/worldMap';
 import { RULES } from './rules';
+import type { ShopItemId } from './shop';
 
 export type Run = Readonly<{
   status: 'playing' | 'recalled' | 'complete';
@@ -25,9 +26,16 @@ export type Run = Readonly<{
   collectedOriginiteIds: readonly string[];
   visitedGreenhouse: boolean;
   visitedTraining: boolean;
+  lmd: number;
+  maxShield: number;
+  purchasedShopItems: readonly ShopItemId[];
+  hasRadar: boolean;
+  hasWindBoots: boolean;
+  collectedLmdIds: readonly string[];
+  discoveredPrtsCore: boolean;
 }>;
 
-export function createRun(totalOriginite = 6): Run {
+export function createRun(totalOriginite = 8): Run {
   return {
     status: 'playing',
     hp: RULES.maxHp,
@@ -50,6 +58,13 @@ export function createRun(totalOriginite = 6): Run {
     collectedOriginiteIds: [],
     visitedGreenhouse: false,
     visitedTraining: false,
+    lmd: RULES.startingLmd,
+    maxShield: 2,
+    purchasedShopItems: [],
+    hasRadar: false,
+    hasWindBoots: false,
+    collectedLmdIds: [],
+    discoveredPrtsCore: false,
   };
 }
 
@@ -87,12 +102,12 @@ export type HealResult = Readonly<{ run: Run; granted: 'hp' | 'shield' | 'none' 
 
 export function healOrShield(run: Run): HealResult {
   if (run.hp < run.maxHp) return { run: { ...run, hp: run.hp + 1 }, granted: 'hp' };
-  if (run.shield < 2) return { run: { ...run, shield: run.shield + 1 }, granted: 'shield' };
+  if (run.shield < run.maxShield) return { run: { ...run, shield: run.shield + 1 }, granted: 'shield' };
   return { run, granted: 'none' };
 }
 
 export function grantShield(run: Run): Run {
-  const shield = Math.min(2, run.shield + 1);
+  const shield = Math.min(run.maxShield, run.shield + 1);
   return shield === run.shield ? run : { ...run, shield };
 }
 
@@ -102,7 +117,13 @@ export function retryRun(run: Run): Run {
 
 export function unlockDoubleJump(run: Run): Run {
   if (run.hasDoubleJump && run.rescuedElysium) return run;
-  return { ...run, hasDoubleJump: true, rescuedElysium: true };
+  const first = !run.rescuedElysium;
+  return {
+    ...run,
+    hasDoubleJump: true,
+    rescuedElysium: true,
+    ...(first ? { lmd: run.lmd + RULES.operatorBonusLmd } : {}),
+  };
 }
 
 export function unlockClosureGear(run: Run): Run {
@@ -112,7 +133,10 @@ export function unlockClosureGear(run: Run): Run {
     ...run,
     hasDash: true,
     metClosure: true,
-    ...(first ? { shield: Math.min(2, run.shield + 1) } : {}),
+    ...(first ? {
+      shield: Math.min(run.maxShield, run.shield + 1),
+      lmd: run.lmd + RULES.operatorBonusLmd,
+    } : {}),
   };
 }
 
@@ -124,7 +148,8 @@ export function markThornsMet(run: Run): Run {
     metThorns: true,
     maxHp: nextMaxHp,
     hp: nextMaxHp,
-    shield: Math.min(2, run.shield + 1),
+    shield: Math.min(run.maxShield, run.shield + 1),
+    lmd: run.lmd + RULES.operatorBonusLmd,
   };
 }
 
@@ -144,6 +169,25 @@ export function collectOriginiteById(run: Run, key: string): Run {
     originiteCount: run.originiteCount + 1,
     collectedOriginiteIds: [...run.collectedOriginiteIds, key],
   };
+}
+
+export function addLmd(run: Run, amount: number): Run {
+  if (amount === 0) return run;
+  return { ...run, lmd: Math.max(0, run.lmd + amount) };
+}
+
+export function collectLmdById(run: Run, key: string, amount: number = RULES.lmdPickupAmount): Run {
+  if (run.collectedLmdIds.includes(key)) return run;
+  return {
+    ...run,
+    lmd: run.lmd + amount,
+    collectedLmdIds: [...run.collectedLmdIds, key],
+  };
+}
+
+export function markPrtsCoreDiscovered(run: Run): Run {
+  if (run.discoveredPrtsCore) return run;
+  return { ...run, discoveredPrtsCore: true };
 }
 
 export function activateCheckpoint(run: Run, index: number): Run {
@@ -169,9 +213,11 @@ export function activateRoomCheckpoint(
 }
 
 export function enterRoom(run: Run, roomId: RoomId, title: string, zoneIndex: 0 | 1 | 2): Run {
-  const visitedRooms = run.visitedRooms.includes(roomId) ? run.visitedRooms : [...run.visitedRooms, roomId];
+  const newlyVisited = !run.visitedRooms.includes(roomId);
+  const visitedRooms = newlyVisited ? [...run.visitedRooms, roomId] : run.visitedRooms;
   const visitedGreenhouse = run.visitedGreenhouse || roomId === 'greenhouse';
   const visitedTraining = run.visitedTraining || roomId === 'training_room';
+  const discoveryLmd = newlyVisited && roomId !== 'prts_core' ? RULES.roomDiscoveryLmd : 0;
   if (
     run.currentRoomId === roomId
     && run.sectionTitle === title
@@ -190,6 +236,7 @@ export function enterRoom(run: Run, roomId: RoomId, title: string, zoneIndex: 0 
     visitedRooms,
     visitedGreenhouse,
     visitedTraining,
+    lmd: run.lmd + discoveryLmd,
   };
 }
 

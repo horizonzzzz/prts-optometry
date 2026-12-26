@@ -1,4 +1,4 @@
-export type StorySpeaker = 'elysium' | 'thorns' | 'kaltsit' | 'doctor' | 'prts' | 'closure';
+export type StorySpeaker = 'elysium' | 'thorns' | 'kaltsit' | 'doctor' | 'prts' | 'closure' | 'priestess';
 
 export type StoryLine = Readonly<{
   id: string;
@@ -13,7 +13,8 @@ export type StoryTriggerKey =
   | 'start' | 'elysium_near' | 'elysium_rescue' | 'thorns_cameo' | 'decoy_trap' | 'goal_doctor'
   | 'invisible_trap' | 'checkpoint' | 'closure_near' | 'closure_gift' | 'falling_trap'
   | 'sunlit_deck' | 'fake_doctor' | 'originite_pickup' | 'sanity_pickup'
-  | 'greenhouse_enter' | 'training_enter';
+  | 'greenhouse_enter' | 'training_enter' | 'pipeway_enter' | 'command_enter'
+  | 'prts_core_enter' | 'prts_core_scare';
 
 const SPEAKERS: Readonly<Record<StorySpeaker, Readonly<{ name: string; code: string }>>> = {
   elysium: { name: '极境', code: 'ELYSIUM' },
@@ -22,6 +23,7 @@ const SPEAKERS: Readonly<Record<StorySpeaker, Readonly<{ name: string; code: str
   doctor: { name: '博士', code: 'DOCTOR' },
   prts: { name: 'PRTS', code: 'PRTS' },
   closure: { name: '可露希尔', code: 'CLOSURE' },
+  priestess: { name: '普瑞赛斯', code: 'PRIESTESS' },
 };
 
 const line = (id: string, speaker: StorySpeaker, text: string, durationMs: number): StoryLine => ({
@@ -50,7 +52,7 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
     line('closure-near-1', 'closure', '哟，凯尔希家的小猫来进货啦？', 2300),
   ],
   closure_gift: [
-    line('closure-gift-1', 'closure', '冲刺器送你！按 Shift/K/X 冲，博士结账~', 2800),
+    line('closure-gift-1', 'closure', '冲刺器送你！Shift/K/X 冲，按 E 逛店~', 2800),
   ],
   decoy_trap: [
     line('decoy-trap-1', 'prts', '警告：该地板涉嫌偷工减料。', 2000),
@@ -69,6 +71,19 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
   ],
   training_enter: [
     line('training-enter-1', 'thorns', '想学至高之术？先跳过这排板。', 2500),
+  ],
+  pipeway_enter: [
+    line('pipeway-enter-1', 'prts', '蒸汽管廊：请勿在此晾干员制服。', 2400),
+  ],
+  command_enter: [
+    line('command-enter-1', 'kaltsit', '舰桥重地，禁止追逐舰猫拍照。', 2400),
+  ],
+  prts_core_enter: [
+    line('prts-core-enter-1', 'prts', '……未授权访问底层核心。建议立刻折返。', 2500),
+  ],
+  prts_core_scare: [
+    line('prts-core-scare-1', 'priestess', '……小东西，别乱碰我的终端。', 2600),
+    line('prts-core-scare-2', 'kaltsit', 'M3！立刻撤离底层核心区！', 2400),
   ],
   sunlit_deck: [
     line('sunlit-deck-1', 'prts', '已出舱，阳光良好，高空逆风预警。', 2400),

@@ -8,4 +8,8 @@ export const RULES = Object.freeze({
   maxHp: 3, invulnMs: 1100,
   knockbackVx: 3.2, knockbackVy: -5.5,
   windForce: 1.05,
+  climbSpeed: 2.6, climbHorizSpeed: 1.8, springJump: 12.8,
+  updraftAccel: 0.95, updraftMaxRise: 3.4, updraftBoostRise: 4.2,
+  conveyorSpeed: 1.8, bootsSpeedMultiplier: 1.15,
+  startingLmd: 100, lmdPickupAmount: 150, roomDiscoveryLmd: 50, operatorBonusLmd: 150,
 });
