@@ -118,7 +118,14 @@ export function unlockClosureGear(run: Run): Run {
 
 export function markThornsMet(run: Run): Run {
   if (run.metThorns) return run;
-  return { ...run, metThorns: true };
+  const nextMaxHp = run.maxHp + 1;
+  return {
+    ...run,
+    metThorns: true,
+    maxHp: nextMaxHp,
+    hp: nextMaxHp,
+    shield: Math.min(2, run.shield + 1),
+  };
 }
 
 export function markFakeGoalHit(run: Run): Run {

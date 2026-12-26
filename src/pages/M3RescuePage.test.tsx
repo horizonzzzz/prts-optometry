@@ -153,10 +153,10 @@ it('shows tactical HUD, minimap, HP/shield, Closure comms, dash control, checkpo
     { dashReady: true, windActive: true },
   )));
   expect(container.querySelector('.m3-viewport--sunlit')).not.toBeNull();
-  expect(container.querySelector('.m3-chip--boost')?.textContent).toContain('SIGNAL // 二段跳');
+  expect(container.querySelector('.m3-chip--boost')?.textContent).toContain('二段跳 [Space]');
   expect(container.querySelector('.m3-chip--shield')?.textContent).toContain('SHIELD ×1');
   expect(container.querySelector('.m3-chip--originite')?.textContent).toContain('4/6');
-  expect(container.querySelector('.m3-chip--dash')?.textContent).toContain('DASH // 就绪');
+  expect(container.querySelector('.m3-chip--dash')?.textContent).toContain('冲刺 [Shift/K/X] · 就绪');
   expect(container.querySelector('.m3-chip--wind')?.textContent).toContain('WIND // 逆风');
   expect(container.querySelector('.m3-control--dash')).not.toBeNull();
   expect(container.querySelector('.m3-minimap')?.textContent).toContain('6/9');

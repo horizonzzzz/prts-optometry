@@ -44,13 +44,13 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
     line('elysium-rescue-1', 'elysium', '谢了！二段跳借你，别踩天线！', 2600),
   ],
   thorns_cameo: [
-    line('thorns-cameo-1', 'thorns', '极境挂那像断网的塔。……身手不错。', 2600),
+    line('thorns-cameo-1', 'thorns', '极境挂那像断网的塔。至高之术借你，血厚冲快点。', 2800),
   ],
   closure_near: [
     line('closure-near-1', 'closure', '哟，凯尔希家的小猫来进货啦？', 2300),
   ],
   closure_gift: [
-    line('closure-gift-1', 'closure', '冲刺器免费试用！账单寄给博士哦~', 2800),
+    line('closure-gift-1', 'closure', '冲刺器送你！按 Shift/K/X 冲，博士结账~', 2800),
   ],
   decoy_trap: [
     line('decoy-trap-1', 'prts', '警告：该地板涉嫌偷工减料。', 2000),

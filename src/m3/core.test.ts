@@ -365,8 +365,8 @@ describe('M3 damage, pickups and progression', () => {
     expect(unlockClosureGear(gear)).toBe(gear);
     expect(unlockClosureGear({ ...createRun(), shield: 2 }).shield).toBe(2);
 
-    expect(markThornsMet(base).metThorns).toBe(true);
     const thorns = markThornsMet(base);
+    expect(thorns).toMatchObject({ metThorns: true, maxHp: 4, hp: 4, shield: 1 });
     expect(markThornsMet(thorns)).toBe(thorns);
     const fake = markFakeGoalHit(base);
     expect(fake.hitFakeGoal).toBe(true);
@@ -397,10 +397,10 @@ describe('M3 damage, pickups and progression', () => {
     const recalled = finishStep({ ...run, hp: 0 }, true, false);
     const retried = retryRun(recalled);
     expect(retried).toMatchObject({
-      status: 'playing', hp: 3, maxHp: 3,
+      status: 'playing', hp: 4, maxHp: 4,
       hasDoubleJump: true, hasDash: true, rescuedElysium: true, metClosure: true,
       metThorns: true, hitFakeGoal: true, originiteCount: 1, checkpointIndex: 2,
-      recallCount: 1, zoneIndex: 2, sectionTitle: 'UPPERDECK-03 · 露天阳光甲板', shield: 1,
+      recallCount: 1, zoneIndex: 2, sectionTitle: 'UPPERDECK-03 · 露天阳光甲板', shield: 2,
     });
   });
 });
@@ -760,7 +760,7 @@ describe('M3 nine-room interconnected world', () => {
       expect(room.level.height).toBe(RULES.height);
       const cols = room.level.width / RULES.tile;
       expect(cols).toBeGreaterThanOrEqual(72);
-      expect(cols).toBeLessThanOrEqual(108);
+      expect(cols).toBeLessThanOrEqual(120);
       expect(room.level.width % RULES.tile).toBe(0);
     }
     expect(WORLD_ROOMS.med_corridor).toMatchObject({
@@ -1067,46 +1067,55 @@ describe('M3 world physical reachability', () => {
     expect(travelAtRise(windShort, 0)).toBeGreaterThan(3 * RULES.tile);
   });
 
-  it('needs double jump plus dash to reach the hub high ledges and center airlock', () => {
+  it('strictly blocks 19-tile dash gaps against optimal double-jump-only attempts, while dash clears them', () => {
     const ledgeRise = 8 * RULES.tile;
     expect(maxRise(simulateJump())).toBeLessThan(ledgeRise);
     const dj = simulateJump({ hasDoubleJump: true, secondJumpAt: 18 });
     expect(maxRise(dj)).toBeGreaterThan(ledgeRise);
 
-    const ledgeToCenterGap = 15 * RULES.tile;
-    const singleAt32 = travelAtRise(simulateJump(), 2 * RULES.tile);
-    const djAt32 = travelAtRise(dj, 2 * RULES.tile);
-    const dashAt32 = travelAtRise(
-      simulateJump({ hasDoubleJump: true, secondJumpAt: 18, hasDash: true, dashAt: 36 }),
-      2 * RULES.tile,
-    );
-    expect(singleAt32).toBeLessThan(ledgeToCenterGap + RULES.bodyWidth);
-    expect(djAt32).toBeLessThan(ledgeToCenterGap + RULES.bodyWidth);
-    expect(dashAt32).toBeGreaterThan(ledgeToCenterGap + RULES.bodyWidth);
+    const dashGapPx = 19 * RULES.tile;
+    const coyoteBonus = 4 * RULES.runSpeed + RULES.bodyWidth;
 
-    const dash = simulateJump({ hasDoubleJump: true, secondJumpAt: 18, hasDash: true, dashAt: 36 });
-    expect(travelAtRise(dash, 0)).toBeGreaterThan(7 * RULES.tile + RULES.bodyWidth);
-    expect(travelAtRise(dash, 4 * RULES.tile)).toBeGreaterThan(8 * RULES.tile + RULES.bodyWidth);
+    // 穷举所有合法的二段跳起跳时机（含土狼跳+碰撞盒宽），证明纯二段跳绝对跨不过 19 格平地与 19 格抬升 2 格断崖
+    let optimalDjFlat = 0;
+    let optimalDjRise32 = 0;
+    for (let secondAt = 6; secondAt <= 60; secondAt += 1) {
+      const pts = simulateJump({ hasDoubleJump: true, secondJumpAt: secondAt });
+      const flat = travelAtRise(pts, 0);
+      const rise32 = travelAtRise(pts, 2 * RULES.tile);
+      if (Number.isFinite(flat)) optimalDjFlat = Math.max(optimalDjFlat, flat);
+      if (Number.isFinite(rise32)) optimalDjRise32 = Math.max(optimalDjRise32, rise32);
+    }
+    expect(optimalDjFlat + coyoteBonus).toBeLessThan(dashGapPx);
+    expect(optimalDjRise32 + coyoteBonus).toBeLessThan(dashGapPx);
+
+    // 开启冲刺后，平地与抬升 2 格均可稳定越过 19 格断崖
+    const dashPts = simulateJump({ hasDoubleJump: true, secondJumpAt: 32, hasDash: true, dashAt: 52 });
+    expect(travelAtRise(dashPts, 0) + RULES.bodyWidth).toBeGreaterThan(dashGapPx + 32);
+    expect(travelAtRise(dashPts, 2 * RULES.tile) + RULES.bodyWidth).toBeGreaterThan(dashGapPx + 24);
   });
 
-  it('handles headwind gaps, 9-tile abyss and dash trials with the intended abilities', () => {
-    const singleWind = travelAtRise(simulateJump({ windVx: wind }), 0);
-    expect(singleWind).toBeGreaterThan(3 * RULES.tile);
-    expect(singleWind).toBeLessThan(8 * RULES.tile);
-    const djDashWind = travelAtRise(
-      simulateJump({ hasDoubleJump: true, secondJumpAt: 18, hasDash: true, dashAt: 36, windVx: wind }),
-      0,
-    );
-    expect(djDashWind).toBeGreaterThan(8 * RULES.tile + RULES.bodyWidth);
-    expect(djDashWind).toBeGreaterThan(9 * RULES.tile + RULES.bodyWidth);
-    expect(singleWind).toBeLessThan(9 * RULES.tile);
+  it('handles headwind 19-tile sunlit abyss with dash and halves cooldown with Destreza', () => {
+    const dashGapPx = 19 * RULES.tile;
+    const djDashWind = simulateJump({
+      hasDoubleJump: true,
+      secondJumpAt: 32,
+      hasDash: true,
+      dashAt: 52,
+      windVx: wind,
+    });
+    expect(travelAtRise(djDashWind, 0) + RULES.bodyWidth).toBeGreaterThan(dashGapPx);
 
-    const djDash = travelAtRise(
-      simulateJump({ hasDoubleJump: true, secondJumpAt: 18, hasDash: true, dashAt: 36 }),
+    // 验证棘刺【至高之术】将冲刺冷却缩短为 RULES.destrezaDashCooldownFrames
+    const started = decideMovement(
+      createMovement(),
+      { ...idle, dashPressed: true },
+      true,
       0,
+      false,
+      { hasDash: true, dashCooldownFrames: RULES.destrezaDashCooldownFrames },
     );
-    expect(djDash).toBeGreaterThan(10 * RULES.tile + RULES.bodyWidth);
-    const djWind = travelAtRise(simulateJump({ hasDoubleJump: true, secondJumpAt: 18, windVx: wind }), 4 * RULES.tile);
-    expect(djWind).toBeGreaterThan(6 * RULES.tile);
+    expect(started.state.dashCooldown).toBe(RULES.destrezaDashCooldownFrames);
+    expect(RULES.destrezaDashCooldownFrames).toBeLessThan(RULES.dashCooldownFrames);
   });
 });

@@ -304,7 +304,8 @@ export function M3Minimap({ run, playerNorm, expanded, onToggleExpand }: M3Minim
               <span>区域探索 <strong>{run.visitedRooms.length}/{totalRooms}</strong></span>
               <span>至纯源石 <strong>{run.originiteCount}/{run.totalOriginite}</strong></span>
               <span>二段跳 <strong>{run.hasDoubleJump ? '已上线' : '寻极境'}</strong></span>
-              <span>冲刺器 <strong>{run.hasDash ? '已配发' : '寻可露希尔'}</strong></span>
+              <span>冲刺器 [Shift/K/X] <strong>{run.hasDash ? '已配发' : '寻可露希尔'}</strong></span>
+              <span>至高之术 <strong>{run.metThorns ? 'HP+1·疾冲' : '寻棘刺'}</strong></span>
             </div>
           </div>
         </div>

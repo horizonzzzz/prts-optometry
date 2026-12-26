@@ -13,7 +13,11 @@ export function createMovement(): Movement {
   };
 }
 
-export type MovementOptions = Readonly<{ hasDash?: boolean; windVx?: number }>;
+export type MovementOptions = Readonly<{
+  hasDash?: boolean;
+  windVx?: number;
+  dashCooldownFrames?: number;
+}>;
 
 /** 速度输入/输出为 px/s；计时器只在固定物理步调用时递进。 */
 export function decideMovement(
@@ -34,7 +38,7 @@ export function decideMovement(
     && (grounded || !state.airDashUsed)
   ) {
     state.dashTimer = RULES.dashFrames;
-    state.dashCooldown = RULES.dashCooldownFrames;
+    state.dashCooldown = options.dashCooldownFrames ?? RULES.dashCooldownFrames;
     state.dashDir = state.facing;
     if (!grounded) state.airDashUsed = true;
     state.hold = RULES.holdFrames;

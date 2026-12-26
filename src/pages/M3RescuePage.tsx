@@ -209,12 +209,13 @@ export default function M3RescuePage() {
               </div>
               <div className="m3-location__meta">
                 <span className="m3-chip">RECALL {String(run?.recallCount ?? 0).padStart(2, '0')}</span>
-                {run?.hasDoubleJump && <span className="m3-chip m3-chip--boost">SIGNAL // 二段跳</span>}
+                {run?.hasDoubleJump && <span className="m3-chip m3-chip--boost">二段跳 [Space]</span>}
                 {run?.hasDash && (
                   <span className={`m3-chip m3-chip--dash ${dashReady ? 'm3-chip--ready' : ''}`}>
-                    DASH // {dashReady ? '就绪' : '充能'}
+                    冲刺 [Shift/K/X] · {dashReady ? '就绪' : '充能'}
                   </span>
                 )}
+                {run?.metThorns && <span className="m3-chip m3-chip--destreza">至高之术 · HP+1/疾冲</span>}
                 {windActive && <span className="m3-chip m3-chip--wind">WIND // 逆风</span>}
               </div>
             </div>

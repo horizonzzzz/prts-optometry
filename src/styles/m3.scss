@@ -285,6 +285,11 @@
   background: #0c2b40d9;
   color: #e0f2fe;
 }
+.m3-chip--destreza {
+  border-color: #f0d87899;
+  background: linear-gradient(90deg, #a855f738, #f0d8782b);
+  color: #fde68a;
+}
 @keyframes m3-boost-pulse {
   50% { filter: brightness(1.35); }
 }

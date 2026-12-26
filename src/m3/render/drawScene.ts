@@ -61,6 +61,7 @@ export type PlayerRenderOptions = Readonly<{
 export type RoomVisualInitState = Readonly<{
   hasDoubleJump: boolean;
   metClosure: boolean;
+  metThorns: boolean;
   hitFakeGoal: boolean;
   activatedCheckpoints: ReadonlySet<number>;
   collectedSanity: ReadonlySet<number>;
@@ -80,7 +81,7 @@ export type SceneVisuals = {
   updateCameraEffects(camera: Phaser.Cameras.Scene2D.Camera, timeMs: number, dtMs: number, windActive: boolean): void;
   spawnLandDust(x: number, y: number): void;
   spawnDoubleJumpFx(x: number, y: number, facing: 1 | -1): void;
-  spawnDashFx(x: number, y: number, facing: 1 | -1): void;
+  spawnDashFx(x: number, y: number, facing: 1 | -1, destreza?: boolean): void;
   spawnHitFx(x: number, y: number, absorbedByShield: boolean): void;
   spawnElysiumRescueFx(): void;
   spawnThornsFx(): void;
@@ -563,6 +564,8 @@ export function drawScene(
   // =========================================================================
   // 明日方舟 NPC（仅绘制当前房间存在的干员与目标）
   // =========================================================================
+  let elysiumSprite: Phaser.GameObjects.Sprite | undefined;
+  let elysiumRope: Phaser.GameObjects.Rectangle | undefined;
   let elysiumGlow: Phaser.GameObjects.Image | undefined;
   let elysiumTag: Phaser.GameObjects.Text | undefined;
   let elysiumPos = { x: 0, y: 0 };
@@ -570,8 +573,8 @@ export function drawScene(
     const ex = level.elysium.x + level.elysium.width / 2;
     const ey = level.elysium.y + level.elysium.height / 2 - 14;
     elysiumPos = { x: ex, y: ey };
-    cables.lineStyle(2, THEME.yellow, 0.75).lineBetween(ex, 0, ex, ey - 22);
-    scene.add.sprite(ex, ey, NPC_SHEET_KEY, 0).setOrigin(0.5, 0.5).setDepth(14).play('npc-elysium');
+    elysiumRope = scene.add.rectangle(ex, 0, 2, Math.max(8, ey - 22), THEME.yellow, 0.78).setOrigin(0.5, 0).setDepth(11);
+    elysiumSprite = scene.add.sprite(ex, ey, NPC_SHEET_KEY, 0).setOrigin(0.5, 0.5).setDepth(14).play('npc-elysium');
     elysiumGlow = scene.add.image(ex, ey + 14, TEX.glowOrb)
       .setTint(THEME.cyanBright)
       .setDisplaySize(78, 78)
@@ -588,20 +591,22 @@ export function drawScene(
     }).setOrigin(0.5).setDepth(19);
   }
 
+  let thornsSprite: Phaser.GameObjects.Sprite | undefined;
   let thornsGlow: Phaser.GameObjects.Image | undefined;
+  let thornsTag: Phaser.GameObjects.Text | undefined;
   let thornsPos = { x: 0, y: 0 };
   if (level.thorns) {
     const tx = level.thorns.x + level.thorns.width / 2;
     const ty = level.thorns.y + level.thorns.height + 2;
     thornsPos = { x: tx, y: ty - 28 };
-    scene.add.sprite(tx, ty, NPC_SHEET_KEY, 4).setOrigin(0.5, 1).setDepth(14).play('npc-thorns');
+    thornsSprite = scene.add.sprite(tx, ty, NPC_SHEET_KEY, 4).setOrigin(0.5, 1).setDepth(14).play('npc-thorns');
     thornsGlow = scene.add.image(tx + 8, ty - 34, TEX.glowOrb)
       .setTint(THEME.amber)
       .setDisplaySize(72, 72)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0.45)
       .setDepth(13);
-    scene.add.text(tx, ty - 66, 'DESTREZA // 棘刺', {
+    thornsTag = scene.add.text(tx, ty - 66, 'DESTREZA // 棘刺', {
       fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
       fontSize: '9px',
       fontStyle: 'bold',
@@ -818,8 +823,8 @@ export function drawScene(
       exitGlows[i].setAlpha(reducedMotion ? 0.36 : 0.24 + Math.abs(Math.sin(t * 2.6 + i)) * 0.24);
     }
 
-    if (elysiumGlow) elysiumGlow.setAlpha(reducedMotion ? 0.5 : 0.36 + Math.abs(Math.sin(t * 3.4)) * 0.32);
-    if (thornsGlow) thornsGlow.setAlpha(reducedMotion ? 0.45 : 0.34 + Math.abs(Math.sin(t * 2.5 + 1)) * 0.28);
+    if (elysiumGlow?.visible) elysiumGlow.setAlpha(reducedMotion ? 0.5 : 0.36 + Math.abs(Math.sin(t * 3.4)) * 0.32);
+    if (thornsGlow?.visible) thornsGlow.setAlpha(reducedMotion ? 0.45 : 0.34 + Math.abs(Math.sin(t * 2.5 + 1)) * 0.28);
     if (closureGlow) closureGlow.setAlpha(reducedMotion ? 0.48 : 0.36 + Math.abs(Math.sin(t * 2.9 + 0.5)) * 0.28);
     if (goalGlow) goalGlow.setAlpha(reducedMotion ? 0.55 : 0.45 + Math.abs(Math.sin(t * 2.8)) * 0.28);
 
@@ -893,17 +898,19 @@ export function drawScene(
     addSparkBurst(x, y - 4, THEME.green, 8, 76);
   }
 
-  function spawnDashFx(x: number, y: number, facing: 1 | -1) {
+  function spawnDashFx(x: number, y: number, facing: 1 | -1, destreza = false) {
     if (reducedMotion) return;
+    const ghostTint = destreza ? THEME.amber : THEME.shieldCyan;
+    const sparkTint = destreza ? THEME.thornsPurple : THEME.orange;
     const ghost = scene.add.sprite(x, y + 3, CAT_SHEET_KEY, 6)
       .setOrigin(0.5, 1)
       .setFlipX(facing === -1)
-      .setTint(THEME.shieldCyan)
+      .setTint(ghostTint)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.75)
+      .setAlpha(0.8)
       .setDepth(14);
-    fxList.push({ obj: ghost, vx: -facing * 45, vy: 0, life: 0, maxLife: 190 });
-    addSparkBurst(x - facing * 8, y - 12, THEME.orange, 5, 70);
+    fxList.push({ obj: ghost, vx: -facing * 45, vy: 0, life: 0, maxLife: 210 });
+    addSparkBurst(x - facing * 8, y - 12, sparkTint, destreza ? 7 : 5, destreza ? 85 : 70);
   }
 
   function spawnHitFx(x: number, y: number, absorbedByShield: boolean) {
@@ -916,19 +923,113 @@ export function drawScene(
     addSparkBurst(x, y - 10, color, 12, 110);
   }
 
+  function hideElysium() {
+    elysiumSprite?.setVisible(false);
+    elysiumRope?.setVisible(false);
+    elysiumGlow?.setVisible(false);
+    elysiumTag?.setVisible(false);
+  }
+
+  function hideThorns() {
+    thornsSprite?.setVisible(false);
+    thornsGlow?.setVisible(false);
+    thornsTag?.setVisible(false);
+  }
+
   function spawnElysiumRescueFx() {
-    if (elysiumTag) elysiumTag.setText('SIGNAL ONLINE // 二段跳已借出').setColor('#4ade80');
-    if (reducedMotion || !level.elysium) return;
+    if (!level.elysium) return;
+    elysiumRope?.setVisible(false);
+    elysiumGlow?.setVisible(false);
+    if (reducedMotion) {
+      hideElysium();
+      return;
+    }
+    if (elysiumTag) {
+      elysiumTag.setText('SIGNAL ONLINE // 先溜了！').setColor('#4ade80');
+      scene.tweens.add({
+        targets: elysiumTag,
+        y: elysiumTag.y - 26,
+        alpha: 0,
+        duration: 720,
+        ease: 'Quad.easeOut',
+        onComplete: () => elysiumTag?.setVisible(false),
+      });
+    }
     const ring = scene.add.circle(elysiumPos.x, elysiumPos.y, 12).setStrokeStyle(2, THEME.cyanBright, 1).setDepth(20);
     fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: 420, grow: 3.6 });
-    addSparkBurst(elysiumPos.x, elysiumPos.y, THEME.cyanBright, 12, 110);
+    addSparkBurst(elysiumPos.x, elysiumPos.y, THEME.cyanBright, 14, 115);
+
+    // 极境断绳翻身落地后一路向右上方疾跑溜走并淡出
+    if (elysiumSprite) {
+      elysiumSprite.setFlipX(false);
+      for (let i = 0; i < 3; i += 1) {
+        const ghost = scene.add.sprite(elysiumPos.x + i * 28, elysiumPos.y + 8 - i * 16, NPC_SHEET_KEY, 0)
+          .setOrigin(0.5, 0.5)
+          .setTint(THEME.cyanBright)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setAlpha(0.55 - i * 0.14)
+          .setDepth(13);
+        fxList.push({ obj: ghost, vx: 55 + i * 25, vy: -35, life: 0, maxLife: 340 + i * 90 });
+      }
+      scene.tweens.add({
+        targets: elysiumSprite,
+        x: elysiumPos.x + 150,
+        y: elysiumPos.y - 68,
+        angle: -18,
+        alpha: 0,
+        duration: 660,
+        ease: 'Back.easeIn',
+        onComplete: () => hideElysium(),
+      });
+    }
   }
 
   function spawnThornsFx() {
-    if (reducedMotion || !level.thorns) return;
-    const ring = scene.add.circle(thornsPos.x, thornsPos.y, 12).setStrokeStyle(2, THEME.amber, 1).setDepth(20);
-    fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: 420, grow: 3.2 });
-    addSparkBurst(thornsPos.x, thornsPos.y, THEME.yellow, 10, 95);
+    if (!level.thorns) return;
+    thornsGlow?.setVisible(false);
+    if (reducedMotion) {
+      hideThorns();
+      return;
+    }
+    if (thornsTag) {
+      thornsTag.setText('DESTREZA // 血量+1 · 疾速冲刺').setColor('#ffd802');
+      scene.tweens.add({
+        targets: thornsTag,
+        y: thornsTag.y - 28,
+        alpha: 0,
+        duration: 820,
+        ease: 'Quad.easeOut',
+        onComplete: () => thornsTag?.setVisible(false),
+      });
+    }
+    const ring = scene.add.circle(thornsPos.x, thornsPos.y, 12).setStrokeStyle(2.5, THEME.amber, 1).setDepth(20);
+    fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: 440, grow: 3.6 });
+    const slashRing = scene.add.circle(thornsPos.x, thornsPos.y, 8).setStrokeStyle(2, THEME.thornsPurple, 0.9).setDepth(20);
+    fxList.push({ obj: slashRing, vx: 0, vy: 0, life: 0, maxLife: 360, grow: 4.2 });
+    addSparkBurst(thornsPos.x, thornsPos.y, THEME.yellow, 14, 110);
+    addSparkBurst(thornsPos.x, thornsPos.y, THEME.thornsPurple, 10, 95);
+
+    // 棘刺留下一记液态金剑气残影后潇洒纵身离场
+    if (thornsSprite) {
+      for (let i = 0; i < 3; i += 1) {
+        const ghost = scene.add.sprite(thornsPos.x + i * 26, thornsPos.y + 28 - i * 24, NPC_SHEET_KEY, 4)
+          .setOrigin(0.5, 1)
+          .setTint(i % 2 === 0 ? THEME.amber : THEME.thornsPurple)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setAlpha(0.6 - i * 0.15)
+          .setDepth(13);
+        fxList.push({ obj: ghost, vx: 40 + i * 20, vy: -50, life: 0, maxLife: 380 + i * 90 });
+      }
+      scene.tweens.add({
+        targets: thornsSprite,
+        x: thornsPos.x + 130,
+        y: thornsPos.y - 90,
+        alpha: 0,
+        duration: 680,
+        ease: 'Cubic.easeIn',
+        onComplete: () => hideThorns(),
+      });
+    }
   }
 
   function spawnClosureGiftFx() {
@@ -982,10 +1083,13 @@ export function drawScene(
   }
 
   function syncPersistentState(state: RoomVisualInitState) {
-    if (elysiumTag) {
-      elysiumTag
-        .setText(state.hasDoubleJump ? 'SIGNAL ONLINE // 二段跳已借出' : 'SIGNAL // 极境')
-        .setColor(state.hasDoubleJump ? '#4ade80' : '#38bdf8');
+    if (state.hasDoubleJump) {
+      hideElysium();
+    } else if (elysiumTag) {
+      elysiumTag.setText('SIGNAL // 极境').setColor('#38bdf8');
+    }
+    if (state.metThorns) {
+      hideThorns();
     }
     if (closureTag) {
       closureTag

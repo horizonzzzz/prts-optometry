@@ -402,6 +402,7 @@ export function createM3Scene(
           this.visuals.syncPersistentState({
             hasDoubleJump: run.hasDoubleJump,
             metClosure: run.metClosure,
+            metThorns: run.metThorns,
             hitFakeGoal: run.hitFakeGoal,
             activatedCheckpoints: roomActivatedCps,
             collectedSanity: roomSanity,
@@ -620,7 +621,11 @@ export function createM3Scene(
           groundedBefore,
           this.body.velocity.y,
           run.hasDoubleJump,
-          { hasDash: run.hasDash, windVx },
+          {
+            hasDash: run.hasDash,
+            windVx,
+            dashCooldownFrames: run.metThorns ? RULES.destrezaDashCooldownFrames : RULES.dashCooldownFrames,
+          },
         );
         this.movement = decision.state;
         const justAirJumped = !prevAirJumpUsed && this.movement.airJumpUsed;
@@ -640,6 +645,7 @@ export function createM3Scene(
               this.body.x + RULES.bodyWidth / 2,
               this.body.y + RULES.bodyHeight,
               this.movement.dashDir,
+              run.metThorns,
             );
             this.dashFxCooldownMs = 45;
           }
