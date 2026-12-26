@@ -1,8 +1,12 @@
 import Phaser from 'phaser';
+import bgCargoUrl from '../../assets/m3/bg-rhodes-cargo.png';
 import bgFarUrl from '../../assets/m3/bg-rhodes-far.png';
+import bgGreenhouseUrl from '../../assets/m3/bg-rhodes-greenhouse.png';
 import bgInteriorUrl from '../../assets/m3/bg-rhodes-interior.png';
 import bgMidUrl from '../../assets/m3/bg-rhodes-mid.png';
 import bgSunFarUrl from '../../assets/m3/bg-rhodes-sun-far.png';
+import bgTrainingUrl from '../../assets/m3/bg-rhodes-training.png';
+import bgWorkshopUrl from '../../assets/m3/bg-rhodes-workshop.png';
 import itemDeviceUrl from '../../assets/m3/item-device.png';
 import itemOriginiteUrl from '../../assets/m3/item-originite.png';
 import itemSanityUrl from '../../assets/m3/item-sanity.png';
@@ -14,17 +18,17 @@ import type { GameInput } from './core/input';
 import { createFixedLoop } from './core/loop';
 import { createMovement, decideMovement } from './core/movement';
 import {
-  activateCheckpoint,
+  activateRoomCheckpoint,
   applyDamage,
-  collectOriginite,
+  collectOriginiteById,
   createRun,
+  enterRoom,
   finishStep,
   grantShield,
   healOrShield,
   markFakeGoalHit,
   markThornsMet,
   retryRun,
-  setSection,
   unlockClosureGear,
   unlockDoubleJump,
   type Run,
@@ -39,10 +43,14 @@ import {
   type StoryTriggerKey,
 } from './core/story';
 import {
+  BG_CARGO_KEY,
   BG_FAR_KEY,
+  BG_GREENHOUSE_KEY,
   BG_INTERIOR_KEY,
   BG_MID_KEY,
   BG_SUN_FAR_KEY,
+  BG_TRAINING_KEY,
+  BG_WORKSHOP_KEY,
   CAT_SHEET_KEY,
   drawScene,
   ITEM_DEVICE_KEY,
@@ -53,19 +61,29 @@ import {
   type SceneVisuals,
 } from './render/drawScene';
 import { THEME } from './render/theme';
-import { DECK_LEVEL, DECK_SECTIONS, type DeckSection } from './world/deckLevel';
 import { overlaps } from './world/level';
+import {
+  getRoom,
+  INITIAL_ROOM_ID,
+  TOTAL_ORIGINITE_COUNT,
+  WORLD_ROOM_LIST,
+  type RoomId,
+  type RoomTheme,
+  type WorldRoom,
+} from './world/worldMap';
 
 export type M3SceneSnapshot = Readonly<{
   run: Run;
   activeStory?: StoryLine;
   dashReady?: boolean;
   windActive?: boolean;
+  playerNorm?: Readonly<{ x: number; y: number }>;
 }>;
 
 export type M3Scene = {
   retry(): void;
   restartFull?(): void;
+  setPaused?(paused: boolean): void;
   destroy(): void;
 };
 
@@ -73,6 +91,7 @@ const DECOY_COLLAPSE_MS = 260;
 const FALLING_WARN_MS = 210;
 const FALLING_SPEED_PX_S = 320;
 const KNOCKBACK_MS = 180;
+const TRANSITION_LOCK_MS = 240;
 const WIND_CYCLE_MS = 6500;
 const WIND_ACTIVE_START_MS = 3800;
 
@@ -99,18 +118,35 @@ type FallingTrapRuntime = {
   timerMs: number;
 };
 
-function resolveSection(x: number): DeckSection {
-  const col = Math.floor(x / RULES.tile);
-  return DECK_SECTIONS.find((section) => col >= section.startCol && col <= section.endCol) ?? DECK_SECTIONS[0];
+type RoomInitData = Readonly<{
+  roomId?: RoomId;
+  spawnX?: number;
+  spawnY?: number;
+  facing?: 1 | -1;
+}>;
+
+// 为全图检查点分配稳定全局序号（0..2），供 HUD 与小地图显示 CP-01 ~ CP-03
+const GLOBAL_CHECKPOINT_INDEX = new Map<string, number>();
+{
+  let seq = 0;
+  for (const room of WORLD_ROOM_LIST) {
+    room.level.checkpoints.forEach((_, idx) => {
+      GLOBAL_CHECKPOINT_INDEX.set(`${room.id}:${idx}`, seq);
+      seq += 1;
+    });
+  }
 }
 
-function getSpawnForCheckpoint(checkpointIndex: number): Readonly<{ x: number; y: number }> {
-  const cp = checkpointIndex >= 0 ? DECK_LEVEL.checkpoints[checkpointIndex] : undefined;
-  if (!cp) return DECK_LEVEL.spawn;
-  return {
-    x: cp.x + (RULES.tile - RULES.bodyWidth) / 2,
-    y: cp.y + RULES.tile - RULES.bodyHeight,
-  };
+function themeToZoneIndex(theme: RoomTheme): 0 | 1 | 2 {
+  if (theme === 'sunlit') return 2;
+  if (theme === 'workshop' || theme === 'greenhouse' || theme === 'training') return 1;
+  return 0;
+}
+
+function getInitialSpawn(): Readonly<{ roomId: RoomId; x: number; y: number }> {
+  const initialRoom = getRoom(INITIAL_ROOM_ID);
+  const spawn = initialRoom.level.spawn ?? { x: 48, y: 358 };
+  return { roomId: INITIAL_ROOM_ID, x: spawn.x, y: spawn.y };
 }
 
 export function createM3Scene(
@@ -124,31 +160,41 @@ export function createM3Scene(
 
   return new Promise((resolve, reject) => {
     let disposed = false;
+    let resolved = false;
+    let paused = false;
 
-    class RhodesDeckScene extends Phaser.Scene {
+    // 跨房间持久状态留在场景外层，切房 restart 时不会丢失
+    let run: Run = createRun(TOTAL_ORIGINITE_COUNT);
+    let storyFeed: StoryFeed = createStoryFeed();
+    let elapsedMs = 0;
+    const collectedSanity = new Set<string>();
+    const collectedShield = new Set<string>();
+    const activatedCheckpoints = new Set<string>();
+    let activeSceneRef: RhodesWorldScene | null = null;
+
+    class RhodesWorldScene extends Phaser.Scene {
+      private room!: WorldRoom;
       private player!: Phaser.GameObjects.Rectangle;
       private body!: Phaser.Physics.Arcade.Body;
       private visuals!: SceneVisuals;
       private decoyRuntimes: DecoyRuntime[] = [];
       private invisibleRuntimes: InvisibleRuntime[] = [];
       private fallingRuntimes: FallingTrapRuntime[] = [];
-      private collectedSanity = new Set<number>();
-      private collectedShield = new Set<number>();
-      private collectedOriginite = new Set<number>();
-      private run: Run = createRun(DECK_LEVEL.originitePickups.length);
       private movement = createMovement();
       private animState: CatAnimState = createCatAnimState();
-      private storyFeed: StoryFeed = createStoryFeed();
-      private elapsedMs = 0;
       private invulnTimerMs = 0;
       private knockbackTimerMs = 0;
       private knockbackVx = 0;
       private dashFxCooldownMs = 0;
+      private transitionLockMs = 0;
+      private transitioning = false;
       private wasGrounded = false;
       private lastEmittedRun?: Run;
       private lastEmittedStoryId?: string;
       private lastEmittedDashReady?: boolean;
       private lastEmittedWindActive?: boolean;
+      private lastEmittedNormX = -1;
+      private lastEmittedNormY = -1;
       private loop = createFixedLoop(() => this.fixedStep());
 
       preload() {
@@ -165,22 +211,51 @@ export function createM3Scene(
         if (!this.textures.exists(BG_FAR_KEY)) this.load.image(BG_FAR_KEY, bgFarUrl);
         if (!this.textures.exists(BG_MID_KEY)) this.load.image(BG_MID_KEY, bgMidUrl);
         if (!this.textures.exists(BG_SUN_FAR_KEY)) this.load.image(BG_SUN_FAR_KEY, bgSunFarUrl);
+        if (!this.textures.exists(BG_GREENHOUSE_KEY)) this.load.image(BG_GREENHOUSE_KEY, bgGreenhouseUrl);
+        if (!this.textures.exists(BG_TRAINING_KEY)) this.load.image(BG_TRAINING_KEY, bgTrainingUrl);
+        if (!this.textures.exists(BG_WORKSHOP_KEY)) this.load.image(BG_WORKSHOP_KEY, bgWorkshopUrl);
+        if (!this.textures.exists(BG_CARGO_KEY)) this.load.image(BG_CARGO_KEY, bgCargoUrl);
         if (!this.textures.exists(ITEM_SANITY_KEY)) this.load.image(ITEM_SANITY_KEY, itemSanityUrl);
         if (!this.textures.exists(ITEM_DEVICE_KEY)) this.load.image(ITEM_DEVICE_KEY, itemDeviceUrl);
         if (!this.textures.exists(ITEM_ORIGINITE_KEY)) this.load.image(ITEM_ORIGINITE_KEY, itemOriginiteUrl);
       }
 
-      create() {
+      create(data?: RoomInitData) {
         if (disposed) return;
         try {
-          const level = DECK_LEVEL;
+          activeSceneRef = this;
+          const initial = getInitialSpawn();
+          const roomId: RoomId = data?.roomId ?? initial.roomId;
+          const spawnX = data?.spawnX ?? initial.x;
+          const spawnY = data?.spawnY ?? initial.y;
+          this.room = getRoom(roomId);
+          const level = this.room.level;
+
+          this.movement = createMovement();
+          this.animState = createCatAnimState();
+          if (data?.facing) {
+            this.movement.facing = data.facing;
+            this.animState = { ...this.animState, facing: data.facing };
+          }
+          this.invulnTimerMs = 0;
+          this.knockbackTimerMs = 0;
+          this.dashFxCooldownMs = 0;
+          this.transitionLockMs = TRANSITION_LOCK_MS;
+          this.transitioning = false;
+          this.wasGrounded = false;
+          this.loop.reset();
+
           const world = this.physics.world;
-          // 相邻地砖先做 X 分离会把脚底接缝当成侧墙，保留重力方向优先。
           world.forceX = false;
 
-          this.visuals = drawScene(this, level, reducedMotion);
+          const cpCodes = level.checkpoints.map((_, idx) => {
+            const gIdx = GLOBAL_CHECKPOINT_INDEX.get(`${roomId}:${idx}`) ?? idx;
+            return `CP-0${gIdx + 1}`;
+          });
 
-          this.player = this.add.rectangle(level.spawn.x, level.spawn.y, RULES.bodyWidth, RULES.bodyHeight, 0, 0).setOrigin(0);
+          this.visuals = drawScene(this, this.room, reducedMotion, cpCodes);
+
+          this.player = this.add.rectangle(spawnX, spawnY, RULES.bodyWidth, RULES.bodyHeight, 0, 0).setOrigin(0);
           this.physics.add.existing(this.player);
           this.body = this.player.body as Phaser.Physics.Arcade.Body;
           this.body.setAllowGravity(true).setMaxVelocity(1000, RULES.maxFall * 60);
@@ -262,7 +337,6 @@ export function createM3Scene(
             },
           );
 
-          // 猫里奥隐形砖：未显形时只拦截从下方顶撞，撞出后变成永久实心砖！
           this.physics.add.collider(
             this.player,
             invisiblesGroup,
@@ -291,8 +365,12 @@ export function createM3Scene(
           const cam = this.cameras.main;
           cam.setBounds(0, 0, level.width, level.height);
           cam.setRoundPixels(true);
-          cam.startFollow(this.player, true, reducedMotion ? 1 : 0.14, reducedMotion ? 1 : 0.12);
-          cam.setDeadzone(64, 48);
+          cam.startFollow(this.player, true, reducedMotion ? 1 : 0.16, reducedMotion ? 1 : 0.14);
+          cam.setDeadzone(56, 48);
+          cam.centerOn(spawnX + RULES.bodyWidth / 2, spawnY + RULES.bodyHeight / 2);
+          if (!reducedMotion && resolved) {
+            cam.fadeIn(140, 9, 14, 20);
+          }
 
           this.game.events.on(Phaser.Core.Events.BLUR, this.clearClock, this);
           this.game.events.on(Phaser.Core.Events.HIDDEN, this.clearClock, this);
@@ -303,61 +381,147 @@ export function createM3Scene(
             this.game.events.off(Phaser.Core.Events.VISIBLE, this.clearClock, this);
           });
 
+          // 同步当前房间的持久化拾取、检查点与干员状态
+          run = enterRoom(run, roomId, this.room.title, themeToZoneIndex(this.room.theme));
+          const roomActivatedCps = new Set<number>();
+          level.checkpoints.forEach((_, idx) => {
+            if (activatedCheckpoints.has(`${roomId}:${idx}`)) roomActivatedCps.add(idx);
+          });
+          const roomSanity = new Set<number>();
+          level.sanityPickups.forEach((_, idx) => {
+            if (collectedSanity.has(`${roomId}:${idx}`)) roomSanity.add(idx);
+          });
+          const roomShield = new Set<number>();
+          level.shieldPickups.forEach((_, idx) => {
+            if (collectedShield.has(`${roomId}:${idx}`)) roomShield.add(idx);
+          });
+          const roomOriginite = new Set<number>();
+          level.originitePickups.forEach((_, idx) => {
+            if (run.collectedOriginiteIds.includes(`${roomId}:${idx}`)) roomOriginite.add(idx);
+          });
+          this.visuals.syncPersistentState({
+            hasDoubleJump: run.hasDoubleJump,
+            metClosure: run.metClosure,
+            hitFakeGoal: run.hitFakeGoal,
+            activatedCheckpoints: roomActivatedCps,
+            collectedSanity: roomSanity,
+            collectedShield: roomShield,
+            collectedOriginite: roomOriginite,
+          });
+
           host.querySelector('canvas')?.setAttribute('aria-hidden', 'true');
-          this.visuals.updatePlayer(this.body.x, this.body.y, this.animState.anim, this.animState.facing);
-          this.triggerNarrative('start');
+          this.visuals.updatePlayer(this.body.x, this.body.y, this.animState.anim, this.animState.facing, {
+            shield: run.shield,
+            timeMs: elapsedMs,
+          });
+
+          if (!resolved) {
+            this.triggerNarrative('start');
+          } else if (this.room.enterStory) {
+            this.triggerNarrative(this.room.enterStory);
+          }
           this.emitSnapshot(true);
 
-          resolve({
-            retry: () => this.retry(false),
-            restartFull: () => this.retry(true),
-            destroy: () => {
-              disposed = true;
-              input.clear();
-              game.destroy(true);
-            },
-          });
+          if (!resolved) {
+            resolved = true;
+            resolve({
+              retry: () => activeSceneRef?.retry(false),
+              restartFull: () => activeSceneRef?.retry(true),
+              setPaused: (nextPaused: boolean) => {
+                paused = nextPaused;
+                if (nextPaused) {
+                  input.clear();
+                  activeSceneRef?.clearClock();
+                }
+              },
+              destroy: () => {
+                disposed = true;
+                input.clear();
+                game.destroy(true);
+              },
+            });
+          }
         } catch (error) {
-          disposed = true;
-          game.destroy(true);
-          reject(error);
+          if (!resolved) {
+            disposed = true;
+            game.destroy(true);
+            reject(error);
+          }
         }
       }
 
-      private clearClock() {
+      clearClock() {
         input.clear();
         this.loop.reset();
       }
 
       private isWindActive(): boolean {
-        if (this.run.zoneIndex !== 2) return false;
-        return (this.elapsedMs % WIND_CYCLE_MS) >= WIND_ACTIVE_START_MS;
+        if (!this.room.hasWind) return false;
+        return (elapsedMs % WIND_CYCLE_MS) >= WIND_ACTIVE_START_MS;
       }
 
       private isDashReady(): boolean {
-        return this.run.hasDash && this.movement.dashCooldown === 0 && this.movement.dashTimer === 0;
+        return run.hasDash && this.movement.dashCooldown === 0 && this.movement.dashTimer === 0;
       }
 
       private triggerNarrative(key: StoryTriggerKey) {
-        this.storyFeed = triggerStory(this.storyFeed, key, this.elapsedMs);
+        storyFeed = triggerStory(storyFeed, key, elapsedMs);
+      }
+
+      private getPlayerNorm(): Readonly<{ x: number; y: number }> {
+        const level = this.room.level;
+        const cx = this.body ? this.body.x + this.body.width / 2 : 0;
+        const cy = this.body ? this.body.y + this.body.height / 2 : 0;
+        return {
+          x: Math.max(0, Math.min(1, cx / level.width)),
+          y: Math.max(0, Math.min(1, cy / level.height)),
+        };
       }
 
       private emitSnapshot(force = false) {
-        const activeStory = getActiveStoryLine(this.storyFeed, this.elapsedMs);
+        const activeStory = getActiveStoryLine(storyFeed, elapsedMs);
         const dashReady = this.isDashReady();
         const windActive = this.isWindActive();
+        const playerNorm = this.getPlayerNorm();
+        const movedEnough = Math.abs(playerNorm.x - this.lastEmittedNormX) >= 0.03
+          || Math.abs(playerNorm.y - this.lastEmittedNormY) >= 0.05;
         if (
           !force
-          && this.run === this.lastEmittedRun
+          && !movedEnough
+          && run === this.lastEmittedRun
           && activeStory?.id === this.lastEmittedStoryId
           && dashReady === this.lastEmittedDashReady
           && windActive === this.lastEmittedWindActive
         ) return;
-        this.lastEmittedRun = this.run;
+        this.lastEmittedRun = run;
         this.lastEmittedStoryId = activeStory?.id;
         this.lastEmittedDashReady = dashReady;
         this.lastEmittedWindActive = windActive;
-        onStatus({ run: this.run, activeStory, dashReady, windActive });
+        this.lastEmittedNormX = playerNorm.x;
+        this.lastEmittedNormY = playerNorm.y;
+        onStatus({ run, activeStory, dashReady, windActive, playerNorm });
+      }
+
+      private transitionToRoom(targetRoom: RoomId, targetSpawn: Readonly<{ x: number; y: number }>) {
+        if (this.transitioning) return;
+        this.transitioning = true;
+        const facing = this.movement.facing;
+        this.body.setVelocity(0, 0);
+        this.body.setAllowGravity(false);
+        const nextData: RoomInitData = {
+          roomId: targetRoom,
+          spawnX: targetSpawn.x,
+          spawnY: targetSpawn.y,
+          facing,
+        };
+        if (reducedMotion) {
+          this.scene.restart(nextData);
+          return;
+        }
+        this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+          if (!disposed) this.scene.restart(nextData);
+        });
+        this.cameras.main.fadeOut(110, 9, 14, 20);
       }
 
       private stepDecoys(dtMs: number) {
@@ -379,6 +543,7 @@ export function createM3Scene(
 
       private stepFallingTraps(dtMs: number, playerCenterX: number, playerY: number) {
         const dtSec = dtMs / 1000;
+        const level = this.room.level;
         for (const trap of this.fallingRuntimes) {
           const visual = this.visuals.fallingTraps[trap.index];
           if (trap.state === 'armed') {
@@ -403,7 +568,7 @@ export function createM3Scene(
             trap.y += FALLING_SPEED_PX_S * dtSec;
             visual.sprite.setPosition(trap.baseX, Math.round(trap.y));
             visual.glow.setPosition(trap.baseX + 8, Math.round(trap.y + 8));
-            if (trap.y > DECK_LEVEL.height + 24) {
+            if (trap.y > level.height + 24) {
               trap.state = 'settled';
               visual.sprite.setVisible(false);
               visual.glow.setVisible(false);
@@ -413,9 +578,9 @@ export function createM3Scene(
       }
 
       private handleDamage(sourceX: number) {
-        if (this.invulnTimerMs > 0 || this.run.status !== 'playing') return;
-        const result = applyDamage(this.run, 1);
-        this.run = result.run;
+        if (this.invulnTimerMs > 0 || run.status !== 'playing') return;
+        const result = applyDamage(run, 1);
+        run = result.run;
         const px = this.body.x + this.body.width / 2;
         const py = this.body.y + this.body.height / 2;
         this.visuals.spawnHitFx(px, py, result.absorbedByShield);
@@ -436,8 +601,9 @@ export function createM3Scene(
       }
 
       private fixedStep() {
-        if (this.run.status !== 'playing') return;
-        const level = DECK_LEVEL;
+        if (run.status !== 'playing' || this.transitioning || paused) return;
+        const level = this.room.level;
+        const roomId = this.room.id;
         const prevAirJumpUsed = this.movement.airJumpUsed;
         const groundedBefore = this.body.blocked.down || this.body.touching.down;
         const windActive = this.isWindActive();
@@ -446,14 +612,15 @@ export function createM3Scene(
         this.invulnTimerMs = Math.max(0, this.invulnTimerMs - RULES.stepMs);
         this.knockbackTimerMs = Math.max(0, this.knockbackTimerMs - RULES.stepMs);
         this.dashFxCooldownMs = Math.max(0, this.dashFxCooldownMs - RULES.stepMs);
+        this.transitionLockMs = Math.max(0, this.transitionLockMs - RULES.stepMs);
 
         const decision = decideMovement(
           this.movement,
           input.sample(),
           groundedBefore,
           this.body.velocity.y,
-          this.run.hasDoubleJump,
-          { hasDash: this.run.hasDash, windVx },
+          run.hasDoubleJump,
+          { hasDash: run.hasDash, windVx },
         );
         this.movement = decision.state;
         const justAirJumped = !prevAirJumpUsed && this.movement.airJumpUsed;
@@ -465,7 +632,6 @@ export function createM3Scene(
           );
         }
 
-        // 冲刺期间关闭重力使竖直速度严格归零，与 movement.ts 纯物理模拟完全一致
         if (decision.dashing) {
           this.body.setAllowGravity(false);
           this.body.setVelocity(decision.vx, 0);
@@ -483,7 +649,6 @@ export function createM3Scene(
           this.body.setVelocity(vx, decision.vy);
         }
 
-        // 每步同步一次 GameObject；否则补多步时 preUpdate 会从旧渲染位置重置 Body。
         this.physics.world.update(0, RULES.stepMs);
         this.physics.world.postUpdate();
 
@@ -505,32 +670,46 @@ export function createM3Scene(
         const centerX = rect.x + rect.width / 2;
         this.stepFallingTraps(RULES.stepMs, centerX, rect.y);
 
-        // 动态更新当前区域与光照区索引
-        const section = resolveSection(centerX);
-        const prevZone = this.run.zoneIndex;
-        this.run = setSection(this.run, section.title, section.zoneIndex);
-        if (prevZone !== 2 && section.zoneIndex === 2) {
-          this.triggerNarrative('sunlit_deck');
+        // 优先检测门洞出口（确保底部竖井通道先于深渊坠落触发！）
+        if (this.transitionLockMs <= 0) {
+          const hitExit = this.room.exits.find((exit) => overlaps(rect, exit.zone));
+          if (hitExit) {
+            this.transitionToRoom(hitExit.targetRoom, hitExit.targetSpawn);
+            return;
+          }
         }
 
-        // PRTS 检查点激活
+        // PRTS 检查点激活（支持任意顺序切换最新复活锚点房间）
         level.checkpoints.forEach((cp, idx) => {
+          const cpKey = `${roomId}:${idx}`;
+          const globalIdx = GLOBAL_CHECKPOINT_INDEX.get(cpKey) ?? idx;
           const cpZone = { x: cp.x - 10, y: cp.y - 24, width: cp.width + 20, height: cp.height + 28 };
-          if (idx > this.run.checkpointIndex && overlaps(rect, cpZone)) {
-            this.run = activateCheckpoint(this.run, idx);
-            this.visuals.activateCheckpointVisual(idx);
-            this.triggerNarrative('checkpoint');
+          if (overlaps(rect, cpZone)) {
+            const pos = {
+              x: cp.x + (RULES.tile - RULES.bodyWidth) / 2,
+              y: cp.y + RULES.tile - RULES.bodyHeight,
+            };
+            const firstTime = !activatedCheckpoints.has(cpKey);
+            const changedAnchor = run.checkpointIndex !== globalIdx || run.checkpointRoomId !== roomId;
+            if (firstTime || changedAnchor) {
+              activatedCheckpoints.add(cpKey);
+              run = activateRoomCheckpoint(run, globalIdx, roomId, pos);
+              this.visuals.activateCheckpointVisual(idx);
+              if (firstTime) this.triggerNarrative('checkpoint');
+              this.emitSnapshot(true);
+            }
           }
         });
 
-        // 道具拾取：应急理智顶液（回血/满血转护盾）
+        // 道具拾取：应急理智顶液
         level.sanityPickups.forEach((item, idx) => {
-          if (this.collectedSanity.has(idx)) return;
+          const key = `${roomId}:${idx}`;
+          if (collectedSanity.has(key)) return;
           const zone = { x: item.x - 4, y: item.y - 8, width: item.width + 8, height: item.height + 10 };
           if (overlaps(rect, zone)) {
-            const res = healOrShield(this.run);
-            this.run = res.run;
-            this.collectedSanity.add(idx);
+            const res = healOrShield(run);
+            run = res.run;
+            collectedSanity.add(key);
             this.visuals.collectPickupVisual('sanity', idx);
             this.triggerNarrative('sanity_pickup');
           }
@@ -538,22 +717,23 @@ export function createM3Scene(
 
         // 道具拾取：全新装置（+1 护盾）
         level.shieldPickups.forEach((item, idx) => {
-          if (this.collectedShield.has(idx)) return;
+          const key = `${roomId}:${idx}`;
+          if (collectedShield.has(key)) return;
           const zone = { x: item.x - 4, y: item.y - 8, width: item.width + 8, height: item.height + 10 };
           if (overlaps(rect, zone)) {
-            this.run = grantShield(this.run);
-            this.collectedShield.add(idx);
+            run = grantShield(run);
+            collectedShield.add(key);
             this.visuals.collectPickupVisual('shield', idx);
           }
         });
 
-        // 道具拾取：至纯源石（可露希尔私房钱收集）
+        // 道具拾取：至纯源石（跨房唯一 ID 持久化）
         level.originitePickups.forEach((item, idx) => {
-          if (this.collectedOriginite.has(idx)) return;
+          const key = `${roomId}:${idx}`;
+          if (run.collectedOriginiteIds.includes(key)) return;
           const zone = { x: item.x - 4, y: item.y - 8, width: item.width + 8, height: item.height + 10 };
           if (overlaps(rect, zone)) {
-            this.run = collectOriginite(this.run);
-            this.collectedOriginite.add(idx);
+            run = collectOriginiteById(run, key);
             this.visuals.collectPickupVisual('originite', idx);
             this.triggerNarrative('originite_pickup');
           }
@@ -569,8 +749,8 @@ export function createM3Scene(
             width: level.elysium.width + 28,
             height: level.elysium.height + 36,
           };
-          if (!this.run.rescuedElysium && overlaps(rect, elysiumZone)) {
-            this.run = unlockDoubleJump(this.run);
+          if (!run.rescuedElysium && overlaps(rect, elysiumZone)) {
+            run = unlockDoubleJump(run);
             this.visuals.spawnElysiumRescueFx();
             this.triggerNarrative('elysium_rescue');
           }
@@ -584,8 +764,8 @@ export function createM3Scene(
             width: level.thorns.width + 64,
             height: level.thorns.height + 40,
           };
-          if (!this.run.metThorns && overlaps(rect, thornsZone)) {
-            this.run = markThornsMet(this.run);
+          if (!run.metThorns && overlaps(rect, thornsZone)) {
+            run = markThornsMet(run);
             this.visuals.spawnThornsFx();
             this.triggerNarrative('thorns_cameo');
           }
@@ -601,15 +781,15 @@ export function createM3Scene(
             width: level.closure.width + 48,
             height: level.closure.height + 40,
           };
-          if (!this.run.metClosure && overlaps(rect, closureZone)) {
-            this.run = unlockClosureGear(this.run);
+          if (!run.metClosure && overlaps(rect, closureZone)) {
+            run = unlockClosureGear(run);
             this.visuals.spawnClosureGiftFx();
             this.triggerNarrative('closure_gift');
           }
         }
 
         // 猫里奥纸板假博士互动
-        if (level.fakeGoal && !this.run.hitFakeGoal) {
+        if (level.fakeGoal && !run.hitFakeGoal) {
           const fakeZone = {
             x: level.fakeGoal.x - 18,
             y: level.fakeGoal.y - 34,
@@ -617,44 +797,47 @@ export function createM3Scene(
             height: level.fakeGoal.height + 38,
           };
           if (overlaps(rect, fakeZone)) {
-            this.run = markFakeGoalHit(this.run);
+            run = markFakeGoalHit(run);
             this.visuals.revealFakeDoctor();
             this.triggerNarrative('fake_doctor');
           }
         }
 
-        // 1. 坠入无底深渊：直接触发凯尔希回收
+        // 1. 坠入非通道深渊：直接触发凯尔希回收
         const fellInPit = this.body.y > level.height - 4;
         if (fellInPit) {
           input.clear();
-          this.run = finishStep(this.run, true, false);
+          run = finishStep(run, true, false);
           this.emitSnapshot(true);
           return;
         }
 
-        // 2. 尖刺与下坠陷阱：扣除护盾/生命值，含击退与短暂无敌帧
+        // 2. 尖刺与下坠陷阱伤害
         const hitHazard = level.hazards.find((hazard) => overlaps(rect, hazard));
         if (hitHazard) {
           this.handleDamage(hitHazard.x + hitHazard.width / 2);
-          if (this.run.status !== 'playing') return;
+          if (run.status !== 'playing') return;
         }
         const hitTrap = this.fallingRuntimes.find(
           (trap) => trap.state === 'falling' && overlaps(rect, { x: trap.baseX + 2, y: trap.y + 2, width: 12, height: 14 }),
         );
         if (hitTrap) {
           this.handleDamage(hitTrap.baseX + 8);
-          if (this.run.status !== 'playing') return;
+          if (run.status !== 'playing') return;
         }
 
         // 3. 真终点营救博士
-        const goalZone = {
-          x: level.goal.x - 12,
-          y: level.goal.y - 26,
-          width: level.goal.width + 24,
-          height: level.goal.height + 32,
-        };
-        const reachedGoal = overlaps(rect, goalZone);
-        const next = finishStep(this.run, false, reachedGoal);
+        let reachedGoal = false;
+        if (level.goal) {
+          const goalZone = {
+            x: level.goal.x - 12,
+            y: level.goal.y - 26,
+            width: level.goal.width + 24,
+            height: level.goal.height + 32,
+          };
+          reachedGoal = overlaps(rect, goalZone);
+        }
+        const next = finishStep(run, false, reachedGoal);
 
         this.animState = updateCatAnim(this.animState, {
           vx: this.body.velocity.x,
@@ -666,9 +849,9 @@ export function createM3Scene(
           dtMs: RULES.stepMs,
         });
 
-        if (next.status !== this.run.status) {
+        if (next.status !== run.status) {
           input.clear();
-          this.run = next;
+          run = next;
           if (next.status === 'complete') {
             this.triggerNarrative('goal_doctor');
           }
@@ -678,78 +861,51 @@ export function createM3Scene(
         }
       }
 
-      private retry(fullReset: boolean) {
-        const level = DECK_LEVEL;
-        const wasComplete = this.run.status === 'complete';
+      retry(fullReset: boolean) {
+        const wasComplete = run.status === 'complete';
         this.clearClock();
-        this.movement = createMovement();
-        this.animState = createCatAnimState();
-        this.invulnTimerMs = 0;
-        this.knockbackTimerMs = 0;
-        this.wasGrounded = false;
-        this.body.setAllowGravity(true);
 
         if (fullReset || wasComplete) {
-          this.run = createRun(level.originitePickups.length);
-          this.storyFeed = createStoryFeed();
-          this.collectedSanity.clear();
-          this.collectedShield.clear();
-          this.collectedOriginite.clear();
+          run = createRun(TOTAL_ORIGINITE_COUNT);
+          storyFeed = createStoryFeed();
+          collectedSanity.clear();
+          collectedShield.clear();
+          activatedCheckpoints.clear();
+          const initial = getInitialSpawn();
           this.triggerNarrative('start');
+          this.scene.restart({ roomId: initial.roomId, spawnX: initial.x, spawnY: initial.y, facing: 1 });
+          return;
+        }
+
+        run = retryRun(run);
+        // 检查点复活时刷新回血/护盾补给，保留已解锁能力、探索地图与已收集至纯源石
+        collectedSanity.clear();
+        collectedShield.clear();
+        if (run.checkpointRoomId && run.checkpointPos) {
+          this.scene.restart({
+            roomId: run.checkpointRoomId,
+            spawnX: run.checkpointPos.x,
+            spawnY: run.checkpointPos.y,
+            facing: 1,
+          });
         } else {
-          const spawnPos = getSpawnForCheckpoint(this.run.checkpointIndex);
-          const sec = resolveSection(spawnPos.x + RULES.bodyWidth / 2);
-          this.run = setSection(retryRun(this.run), sec.title, sec.zoneIndex);
-          // 从检查点复活时刷新回血与护盾道具，防止卡关，同时保留已收集源石
-          this.collectedSanity.clear();
-          this.collectedShield.clear();
+          const initial = getInitialSpawn();
+          this.scene.restart({ roomId: initial.roomId, spawnX: initial.x, spawnY: initial.y, facing: 1 });
         }
-
-        const respawn = getSpawnForCheckpoint(this.run.checkpointIndex);
-        this.body.reset(respawn.x, respawn.y);
-        this.body.setVelocity(0, 0);
-
-        for (const decoy of this.decoyRuntimes) {
-          decoy.state = 'intact';
-          decoy.timerMs = 0;
-          decoy.body.enable = true;
-        }
-        for (const inv of this.invisibleRuntimes) {
-          inv.revealed = false;
-        }
-        for (const trap of this.fallingRuntimes) {
-          trap.state = 'armed';
-          trap.timerMs = 0;
-          trap.x = trap.baseX;
-          trap.y = trap.baseY;
-        }
-
-        this.visuals.resetVisuals({
-          hasDoubleJump: this.run.hasDoubleJump,
-          metClosure: this.run.metClosure,
-          hitFakeGoal: this.run.hitFakeGoal,
-          checkpointIndex: this.run.checkpointIndex,
-          collectedOriginite: this.collectedOriginite,
-        });
-        this.visuals.updatePlayer(this.body.x, this.body.y, this.animState.anim, this.animState.facing, {
-          shield: this.run.shield,
-          timeMs: this.elapsedMs,
-        });
-        this.emitSnapshot(true);
       }
 
       update(time: number, delta: number) {
         if (disposed || !this.body) return;
         const clampedDelta = Math.min(Math.max(delta, 0), 50);
-        if (!document.hidden && document.hasFocus()) {
-          this.elapsedMs += clampedDelta;
+        if (!paused && !document.hidden && document.hasFocus()) {
+          elapsedMs += clampedDelta;
           this.loop.advance(delta);
         }
         this.visuals.updatePlayer(this.body.x, this.body.y, this.animState.anim, this.animState.facing, {
           invuln: this.invulnTimerMs > 0,
           dashing: this.movement.dashTimer > 0,
-          shield: this.run.shield,
-          timeMs: this.elapsedMs,
+          shield: run.shield,
+          timeMs: elapsedMs,
         });
         this.visuals.updateCameraEffects(this.cameras.main, time, clampedDelta, this.isWindActive());
         this.emitSnapshot(false);
@@ -778,7 +934,7 @@ export function createM3Scene(
             customUpdate: true,
           },
         },
-        scene: RhodesDeckScene,
+        scene: RhodesWorldScene,
       });
     } catch (error) {
       reject(error);

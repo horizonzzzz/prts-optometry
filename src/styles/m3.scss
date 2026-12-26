@@ -63,6 +63,89 @@
   box-shadow: inset 0 0 0 1px #ffffff0d;
 }
 .m3-help summary { list-style: none; font-size: 18px; color: var(--m3-yellow); border-left-color: var(--m3-yellow); }
+.m3-tool--map { font-size: 16px; color: var(--m3-sky); border-left-color: var(--m3-sky); }
+
+// PRTS 迷雾战术小地图（左上角工具栏下方）与展开大地图
+.m3-minimap {
+  position: absolute;
+  z-index: 4;
+  top: max(62px, calc(env(safe-area-inset-top) + 50px));
+  left: max(14px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 6px 4px;
+  border: 1px solid var(--m3-line);
+  border-left: 2px solid var(--m3-cyan);
+  background: #0b1016d6;
+  backdrop-filter: blur(4px);
+  color: var(--m3-white);
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  transition: border-color .15s, background .15s;
+}
+.m3-minimap:hover { border-color: var(--m3-sky); background: #101b26eb; }
+.m3-minimap__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--m3-sky);
+  font: 700 9px/1 Bender, sans-serif;
+  letter-spacing: .12em;
+}
+.m3-minimap__hint {
+  align-self: flex-end;
+  color: var(--m3-dim);
+  font: 600 9px/1 Bender, 'Source Han Sans SC', sans-serif;
+}
+.m3-map-svg {
+  display: block;
+  width: 158px;
+  height: auto;
+}
+.m3-map-svg--expanded {
+  width: min(520px, 84vw);
+  max-height: 52vh;
+  background: #080d12;
+  border: 1px solid var(--m3-line);
+  padding: 6px;
+}
+.m3-map-player { animation: m3-boost-pulse 1.5s ease-in-out infinite; }
+.m3-map-modal { z-index: 6; }
+.m3-map-modal__panel { width: min(620px, 94vw); gap: 10px; padding: 16px 20px; }
+.m3-map-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+  text-align: left;
+}
+.m3-map-modal__head h2 { font-size: clamp(16px, 2.4vw, 22px); margin-top: 2px; }
+.m3-map-modal__close { min-height: 36px; padding: 8px 16px; font-size: 12px; }
+.m3-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  color: var(--m3-dim);
+  font-size: 11px;
+}
+.m3-map-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.m3-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+.m3-dot--player { background: var(--m3-green); box-shadow: 0 0 6px var(--m3-green); }
+.m3-dot--unknown { border: 1px dashed #94a3b8; border-radius: 1px; background: #0c141d; }
+.m3-dot--originite { background: var(--m3-yellow); transform: rotate(45deg); border-radius: 0; width: 7px; height: 7px; }
+.m3-dot--cp { background: #f5b82e; border-radius: 1px; }
+.m3-dot--npc { background: var(--m3-sky); }
+.m3-map-stats { gap: 14px; font-size: 12px; padding: 6px 14px; }
+.m3-map-stats strong { font-size: 14px; }
+@media (max-height: 440px) {
+  .m3-minimap { top: max(54px, calc(env(safe-area-inset-top) + 46px)); padding: 4px 5px; }
+  .m3-map-svg { width: 126px; }
+  .m3-minimap__hint { display: none; }
+}
 .m3-help summary::-webkit-details-marker { display: none; }
 .m3-help p {
   position: absolute;
@@ -464,7 +547,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .m3-chip--boost, .m3-hp--low, .m3-comms { animation: none; }
+  .m3-chip--boost, .m3-hp--low, .m3-comms, .m3-map-player { animation: none; }
 }
 .m3-instructions {
   position: absolute;

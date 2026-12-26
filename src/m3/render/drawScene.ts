@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import type { CatAnimKey } from '../core/animation';
 import { RULES } from '../core/rules';
-import type { Level, Rect } from '../world/level';
+import type { Rect } from '../world/level';
+import type { ExitSide, RoomTheme, WorldRoom } from '../world/worldMap';
 import { ensureM3PixelTextures, TEX, TILE_FRAME } from './pixelTextures';
 import { THEME } from './theme';
 
@@ -12,6 +13,10 @@ export const BG_INTERIOR_KEY = 'm3-art-bg-interior';
 export const BG_FAR_KEY = 'm3-art-bg-far';
 export const BG_MID_KEY = 'm3-art-bg-mid';
 export const BG_SUN_FAR_KEY = 'm3-art-bg-sun-far';
+export const BG_GREENHOUSE_KEY = 'm3-art-bg-greenhouse';
+export const BG_TRAINING_KEY = 'm3-art-bg-training';
+export const BG_WORKSHOP_KEY = 'm3-art-bg-workshop';
+export const BG_CARGO_KEY = 'm3-art-bg-cargo';
 export const ITEM_SANITY_KEY = 'm3-item-sanity';
 export const ITEM_DEVICE_KEY = 'm3-item-device';
 export const ITEM_ORIGINITE_KEY = 'm3-item-originite';
@@ -53,6 +58,16 @@ export type PlayerRenderOptions = Readonly<{
   timeMs?: number;
 }>;
 
+export type RoomVisualInitState = Readonly<{
+  hasDoubleJump: boolean;
+  metClosure: boolean;
+  hitFakeGoal: boolean;
+  activatedCheckpoints: ReadonlySet<number>;
+  collectedSanity: ReadonlySet<number>;
+  collectedShield: ReadonlySet<number>;
+  collectedOriginite: ReadonlySet<number>;
+}>;
+
 export type SceneVisuals = {
   playerSprite: Phaser.GameObjects.Sprite;
   decoys: DecoyVisual[];
@@ -75,13 +90,122 @@ export type SceneVisuals = {
   activateCheckpointVisual(index: number): void;
   collectPickupVisual(kind: 'sanity' | 'shield' | 'originite', index: number): void;
   spawnDecoyBreakFx(x: number, y: number): void;
-  resetVisuals(state: Readonly<{
-    hasDoubleJump: boolean;
-    metClosure: boolean;
-    hitFakeGoal: boolean;
-    checkpointIndex: number;
-    collectedOriginite: ReadonlySet<number>;
-  }>): void;
+  syncPersistentState(state: RoomVisualInitState): void;
+};
+
+type ThemeVisualProfile = Readonly<{
+  accent: number;
+  accentHex: string;
+  dustA: number;
+  dustB: number;
+  hazeAlpha: number;
+  fgBeamAlpha: number;
+  vignetteAlpha: number;
+  lampAlpha: number;
+  lampTint: number;
+  sunBeamAlpha: number;
+  sunBeamTint: number;
+}>;
+
+const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
+  interior: {
+    accent: THEME.cyan,
+    accentHex: '#38bdf8',
+    dustA: THEME.cyanBright,
+    dustB: THEME.amber,
+    hazeAlpha: 0.72,
+    fgBeamAlpha: 0.62,
+    vignetteAlpha: 0.85,
+    lampAlpha: 0.34,
+    lampTint: THEME.amber,
+    sunBeamAlpha: 0,
+    sunBeamTint: THEME.sunBeam,
+  },
+  hangar: {
+    accent: THEME.cyanBright,
+    accentHex: '#38bdf8',
+    dustA: THEME.cyanBright,
+    dustB: THEME.amber,
+    hazeAlpha: 0.82,
+    fgBeamAlpha: 0.72,
+    vignetteAlpha: 0.9,
+    lampAlpha: 0.38,
+    lampTint: THEME.amber,
+    sunBeamAlpha: 0,
+    sunBeamTint: THEME.sunBeam,
+  },
+  cargo: {
+    accent: THEME.orange,
+    accentHex: '#f5b82e',
+    dustA: THEME.orange,
+    dustB: THEME.amber,
+    hazeAlpha: 0.78,
+    fgBeamAlpha: 0.74,
+    vignetteAlpha: 0.95,
+    lampAlpha: 0.42,
+    lampTint: THEME.orange,
+    sunBeamAlpha: 0,
+    sunBeamTint: THEME.sunBeam,
+  },
+  workshop: {
+    accent: THEME.closureRed,
+    accentHex: '#fb7185',
+    dustA: THEME.closureRed,
+    dustB: THEME.cyanBright,
+    hazeAlpha: 0.65,
+    fgBeamAlpha: 0.56,
+    vignetteAlpha: 0.82,
+    lampAlpha: 0.36,
+    lampTint: THEME.closureRed,
+    sunBeamAlpha: 0,
+    sunBeamTint: THEME.sunBeam,
+  },
+  greenhouse: {
+    accent: THEME.green,
+    accentHex: '#4ade80',
+    dustA: THEME.green,
+    dustB: THEME.sunGold,
+    hazeAlpha: 0.25,
+    fgBeamAlpha: 0.14,
+    vignetteAlpha: 0.4,
+    lampAlpha: 0.24,
+    lampTint: THEME.sunGold,
+    sunBeamAlpha: 0.28,
+    sunBeamTint: THEME.green,
+  },
+  training: {
+    accent: THEME.yellow,
+    accentHex: '#f0d878',
+    dustA: THEME.cyanBright,
+    dustB: THEME.yellow,
+    hazeAlpha: 0.58,
+    fgBeamAlpha: 0.45,
+    vignetteAlpha: 0.76,
+    lampAlpha: 0.32,
+    lampTint: THEME.cyanBright,
+    sunBeamAlpha: 0.14,
+    sunBeamTint: THEME.cyanBright,
+  },
+  sunlit: {
+    accent: THEME.yellow,
+    accentHex: '#ffd802',
+    dustA: THEME.sunGold,
+    dustB: THEME.sunBeam,
+    hazeAlpha: 0.12,
+    fgBeamAlpha: 0.06,
+    vignetteAlpha: 0.32,
+    lampAlpha: 0.14,
+    lampTint: THEME.sunGold,
+    sunBeamAlpha: 0.44,
+    sunBeamTint: THEME.sunBeam,
+  },
+};
+
+const EXIT_ARROW: Readonly<Record<ExitSide, string>> = {
+  left: '◀',
+  right: '▶',
+  top: '▲',
+  bottom: '▼',
 };
 
 function clamp01(value: number): number {
@@ -142,84 +266,156 @@ function registerAnimations(scene: Phaser.Scene) {
   }
 }
 
-export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: boolean): SceneVisuals {
+export function drawScene(
+  scene: Phaser.Scene,
+  room: WorldRoom,
+  reducedMotion: boolean,
+  checkpointCodePrefix: ReadonlyArray<string>,
+): SceneVisuals {
   ensureM3PixelTextures(scene);
   registerTileFrames(scene);
   registerAnimations(scene);
 
+  const level = room.level;
+  const profile = THEME_PROFILES[room.theme];
   const viewW = RULES.width;
   const viewH = RULES.height;
 
   // =========================================================================
-  // L0 - L3：三场景平滑切换视差背景（舰体舱廊 → 工程部机库 → 露天阳光甲板）
+  // L0 - L3：6 套 PRTS 官方场景主题视差背景与光照氛围
   // =========================================================================
-  const hasInterior = scene.textures.exists(BG_INTERIOR_KEY);
-  const hasArtFar = scene.textures.exists(BG_FAR_KEY);
-  const hasArtMid = scene.textures.exists(BG_MID_KEY);
-  const hasSunFar = scene.textures.exists(BG_SUN_FAR_KEY);
-
   scene.add.image(0, 0, TEX.sky).setOrigin(0, 0).setDisplaySize(viewW, viewH).setScrollFactor(0).setDepth(0);
 
-  // Zone 1（工程部机库）远景 + 云层 + 中景
-  const clouds = scene.add.tileSprite(0, 12, viewW, 180, TEX.clouds).setOrigin(0, 0).setScrollFactor(0).setDepth(1).setAlpha(0.32);
-  const engFar = hasArtFar
-    ? scene.add.tileSprite(0, 0, viewW, viewH, BG_FAR_KEY).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(0)
-    : scene.add.tileSprite(0, 134, viewW, 220, TEX.farHull).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(0);
-  const engMid = hasArtMid
-    ? scene.add.tileSprite(0, viewH - 272, viewW, 272, BG_MID_KEY).setOrigin(0, 0).setScrollFactor(0).setDepth(3).setAlpha(0)
-    : scene.add.tileSprite(0, 128, viewW, 300, TEX.midHull).setOrigin(0, 0).setScrollFactor(0).setDepth(3).setAlpha(0);
+  let panBg: Phaser.GameObjects.Image | undefined;
+  let tileBgFar: Phaser.GameObjects.TileSprite | undefined;
+  let tileBgMid: Phaser.GameObjects.TileSprite | undefined;
+  let clouds: Phaser.GameObjects.TileSprite | undefined;
 
-  // Zone 0（舰体舱廊内景）：深冷工业走廊无缝横卷
-  const interiorBg = hasInterior
-    ? scene.add.tileSprite(0, 0, viewW, viewH, BG_INTERIOR_KEY).setOrigin(0, 0).setScrollFactor(0).setDepth(4).setAlpha(0.96)
-    : undefined;
+  if (room.theme === 'hangar') {
+    clouds = scene.add.tileSprite(0, 12, viewW, 180, TEX.clouds).setOrigin(0, 0).setScrollFactor(0).setDepth(1).setAlpha(0.36);
+    tileBgFar = scene.textures.exists(BG_FAR_KEY)
+      ? scene.add.tileSprite(0, 0, viewW, viewH, BG_FAR_KEY).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(0.95)
+      : scene.add.tileSprite(0, 134, viewW, 220, TEX.farHull).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(0.9);
+    tileBgMid = scene.textures.exists(BG_MID_KEY)
+      ? scene.add.tileSprite(0, viewH - 272, viewW, 272, BG_MID_KEY).setOrigin(0, 0).setScrollFactor(0).setDepth(3).setAlpha(0.86)
+      : scene.add.tileSprite(0, 128, viewW, 300, TEX.midHull).setOrigin(0, 0).setScrollFactor(0).setDepth(3).setAlpha(0.85);
+  } else if (room.theme === 'interior') {
+    tileBgFar = scene.textures.exists(BG_INTERIOR_KEY)
+      ? scene.add.tileSprite(0, 0, viewW, viewH, BG_INTERIOR_KEY).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(0.94)
+      : scene.add.tileSprite(0, 134, viewW, 220, TEX.farHull).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(0.9);
+  } else {
+    const bgKeyByTheme: Partial<Record<RoomTheme, string>> = {
+      cargo: BG_CARGO_KEY,
+      workshop: BG_WORKSHOP_KEY,
+      greenhouse: BG_GREENHOUSE_KEY,
+      training: BG_TRAINING_KEY,
+      sunlit: BG_SUN_FAR_KEY,
+    };
+    const key = bgKeyByTheme[room.theme];
+    if (key && scene.textures.exists(key)) {
+      // 略宽于视口并随房间卷轴缓缓平移，既呈现景深又绝不出现拼接缝
+      panBg = scene.add.image(0, 0, key).setOrigin(0, 0).setDisplaySize(864, viewH).setScrollFactor(0).setDepth(2);
+    }
+  }
 
-  // Zone 2（露天阳光甲板）：晴空暖金远景（微微缓移不露接缝）+ 斜射体积阳光柱
-  const sunFar = hasSunFar
-    ? scene.add.image(0, 0, BG_SUN_FAR_KEY).setOrigin(0, 0).setDisplaySize(864, viewH).setScrollFactor(0).setDepth(5).setAlpha(0)
-    : undefined;
+  if (room.theme === 'sunlit') {
+    const sunTint = scene.add.graphics().setScrollFactor(0).setDepth(4);
+    sunTint.fillGradientStyle(THEME.sunGold, THEME.sunSkyLow, THEME.sunGold, THEME.sunSkyTop, 0.18, 0.06, 0.04, 0.08);
+    sunTint.fillRect(0, 0, viewW, viewH);
+  } else if (room.theme === 'greenhouse') {
+    const bioTint = scene.add.graphics().setScrollFactor(0).setDepth(4);
+    bioTint.fillGradientStyle(THEME.green, THEME.cyanBright, THEME.sunGold, THEME.green, 0.08, 0.06, 0.04, 0.06);
+    bioTint.fillRect(0, 0, viewW, viewH);
+  } else if (room.theme === 'workshop') {
+    const shopTint = scene.add.graphics().setScrollFactor(0).setDepth(4);
+    shopTint.fillGradientStyle(THEME.closureRed, THEME.cyan, THEME.shadow, THEME.shadow, 0.10, 0.08, 0.14, 0.14);
+    shopTint.fillRect(0, 0, viewW, viewH);
+  }
 
-  const sunTint = scene.add.graphics().setScrollFactor(0).setDepth(6).setAlpha(0);
-  sunTint.fillGradientStyle(THEME.sunGold, THEME.sunSkyLow, THEME.sunGold, THEME.sunSkyTop, 0.20, 0.06, 0.04, 0.08);
-  sunTint.fillRect(0, 0, viewW, viewH);
+  const sunBeams = profile.sunBeamAlpha > 0
+    ? [64, 296, 524].map((bx) =>
+      scene.add.image(bx, -10, TEX.sunBeam)
+        .setOrigin(0.25, 0)
+        .setDisplaySize(220, viewH + 24)
+        .setTint(profile.sunBeamTint)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScrollFactor(0)
+        .setDepth(17)
+        .setAlpha(profile.sunBeamAlpha))
+    : [];
 
-  const sunBeams = [60, 290, 520].map((bx) =>
-    scene.add.image(bx, -10, TEX.sunBeam)
-      .setOrigin(0.25, 0)
-      .setDisplaySize(220, viewH + 24)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setScrollFactor(0)
-      .setDepth(17)
-      .setAlpha(0),
-  );
-
-  // 室内环境薄雾带（让 L4 玩法层在室内背景前更突出；露天阳光甲板时自动淡出）
-  const haze = scene.add.graphics().setScrollFactor(0).setDepth(7);
-  haze.fillGradientStyle(THEME.skyLow, THEME.skyLow, THEME.horizonGlow, THEME.horizonGlow, 0.08, 0.08, 0.24, 0.24);
+  const haze = scene.add.graphics().setScrollFactor(0).setDepth(6).setAlpha(profile.hazeAlpha);
+  haze.fillGradientStyle(THEME.skyLow, THEME.skyLow, THEME.horizonGlow, THEME.horizonGlow, 0.06, 0.06, 0.22, 0.22);
   haze.fillRect(0, viewH * 0.45, viewW, viewH * 0.55);
 
-  // 世界坐标内的罗德岛三区编号牌
-  const zoneMarks = [
-    { x: 96, y: 184, code: 'RI // INTERIOR-01', sub: 'LOWER CORRIDOR', accent: THEME.cyan },
-    { x: 1960, y: 172, code: 'RI // ENGINEERING-02', sub: "CLOSURE'S HANGAR", accent: THEME.closureRed },
-    { x: 3880, y: 130, code: 'RI // UPPERDECK-03', sub: 'SUNLIT HELIPAD DECK', accent: THEME.yellow },
-  ];
-  for (const mark of zoneMarks) {
-    const bgPlate = scene.add.graphics().setDepth(8);
-    bgPlate.fillStyle(THEME.steelDark, 0.62).fillRect(mark.x - 8, mark.y - 6, 178, 34);
-    bgPlate.fillStyle(mark.accent, 0.85).fillRect(mark.x - 8, mark.y - 6, 3, 34);
-    scene.add.text(mark.x, mark.y - 2, mark.code, {
-      fontFamily: 'Bender, sans-serif',
-      fontSize: '11px',
+  // 世界坐标内的房间识别铭牌
+  const plateX = 54;
+  const plateY = 128;
+  const bgPlate = scene.add.graphics().setDepth(8);
+  bgPlate.fillStyle(THEME.steelDark, 0.64).fillRect(plateX - 8, plateY - 6, 198, 34);
+  bgPlate.fillStyle(profile.accent, 0.9).fillRect(plateX - 8, plateY - 6, 3, 34);
+  scene.add.text(plateX, plateY - 2, `RI // ${room.title.split('·')[0].trim()}`, {
+    fontFamily: 'Bender, sans-serif',
+    fontSize: '11px',
+    fontStyle: 'bold',
+    color: '#d9edf7',
+  }).setDepth(8).setAlpha(0.84);
+  scene.add.text(plateX, plateY + 13, room.shortLabel, {
+    fontFamily: "SourceHan, 'Noto Sans SC', sans-serif",
+    fontSize: '9px',
+    color: profile.accentHex,
+  }).setDepth(8).setAlpha(0.82);
+
+  // =========================================================================
+  // 门洞与岔路出口引导（明确区分通道与坑，类银河恶魔城探索指引）
+  // =========================================================================
+  const exitGlows: Phaser.GameObjects.Image[] = [];
+  const exitGfx = scene.add.graphics().setDepth(10);
+  for (const exit of room.exits) {
+    const z = exit.zone;
+    const cx = z.x + z.width / 2;
+    const cy = z.y + z.height / 2;
+    const isHorizontal = exit.side === 'left' || exit.side === 'right';
+    const markerColor = exit.hint?.includes('冲刺') || exit.hint?.includes('二段跳')
+      ? THEME.yellow
+      : THEME.cyanBright;
+
+    // 通道半透明光幕
+    exitGfx.fillStyle(markerColor, 0.16).fillRect(z.x, z.y, z.width, z.height);
+    if (isHorizontal) {
+      const edgeX = exit.side === 'left' ? z.x + 2 : z.x + z.width - 4;
+      exitGfx.fillStyle(markerColor, 0.88).fillRect(edgeX, z.y, 2, z.height);
+    } else {
+      const edgeY = exit.side === 'top' ? z.y + 2 : z.y + z.height - 4;
+      exitGfx.fillStyle(markerColor, 0.88).fillRect(z.x, edgeY, z.width, 2);
+    }
+
+    const orb = scene.add.image(cx, cy, TEX.glowOrb)
+      .setTint(markerColor)
+      .setDisplaySize(isHorizontal ? 54 : 76, isHorizontal ? 68 : 44)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.35)
+      .setDepth(10);
+    exitGlows.push(orb);
+
+    const labelText = `${EXIT_ARROW[exit.side]} ${exit.hint ?? '通道'}`;
+    let lx = cx;
+    let ly = cy;
+    let ox = 0.5;
+    let oy = 0.5;
+    if (exit.side === 'left') { lx = z.x + 22; ly = cy - 2; ox = 0; }
+    else if (exit.side === 'right') { lx = z.x - 6; ly = cy - 2; ox = 1; }
+    else if (exit.side === 'top') { lx = cx; ly = z.y + 24; oy = 0; }
+    else { lx = cx; ly = z.y - 12; oy = 1; }
+
+    scene.add.text(lx, ly, labelText, {
+      fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
+      fontSize: '9px',
       fontStyle: 'bold',
-      color: '#d9edf7',
-    }).setDepth(8).setAlpha(0.82);
-    scene.add.text(mark.x, mark.y + 13, mark.sub, {
-      fontFamily: 'Bender, sans-serif',
-      fontSize: '8px',
-      color: '#8fb8cf',
-      letterSpacing: 1.4,
-    }).setDepth(8).setAlpha(0.75);
+      color: markerColor === THEME.yellow ? '#ffd802' : '#7dd3fc',
+      backgroundColor: '#0b1016cc',
+      padding: { x: 4, y: 2 },
+    }).setOrigin(ox, oy).setDepth(19);
   }
 
   // =========================================================================
@@ -251,10 +447,10 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     const frame = (!hasLeft || !hasRight) ? TILE_FRAME.platformEnd : TILE_FRAME.platformMid;
     scene.add.image(platform.x, platform.y, TEX.tiles, String(frame)).setOrigin(0, 0).setDepth(12);
     if (!hasLeft) {
-      cables.lineStyle(1, THEME.steelLit, 0.45).lineBetween(platform.x + 5, platform.y, platform.x + 5, Math.max(0, platform.y - 64));
+      cables.lineStyle(1, THEME.steelLit, 0.4).lineBetween(platform.x + 5, platform.y, platform.x + 5, Math.max(0, platform.y - 54));
     }
     if (!hasRight) {
-      cables.lineStyle(1, THEME.steelLit, 0.45).lineBetween(platform.x + 11, platform.y, platform.x + 11, Math.max(0, platform.y - 64));
+      cables.lineStyle(1, THEME.steelLit, 0.4).lineBetween(platform.x + 11, platform.y, platform.x + 11, Math.max(0, platform.y - 54));
     }
   }
 
@@ -263,7 +459,6 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     return { rect, sprite, baseX: rect.x, baseY: rect.y };
   });
 
-  // 猫里奥隐形砖：初始隐藏，从下方顶撞后弹出显形！
   const invisibles: InvisibleVisual[] = level.invisibles.map((rect) => {
     const sprite = scene.add.image(rect.x, rect.y, TEX.tiles, String(TILE_FRAME.invisibleBlock))
       .setOrigin(0, 0)
@@ -272,7 +467,6 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     return { rect, sprite, baseX: rect.x, baseY: rect.y };
   });
 
-  // 悬吊下坠陷阱：顶部连着细警示钢缆，触发后摇晃坠落
   const fallingTraps: FallingTrapVisual[] = level.fallingTraps.map((rect) => {
     const cx = rect.x + rect.width / 2;
     const cable = scene.add.rectangle(cx, 0, 2, rect.y, THEME.hazard, 0.55).setOrigin(0.5, 0).setDepth(11);
@@ -286,7 +480,6 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     return { rect, sprite, cable, glow, baseX: rect.x, baseY: rect.y };
   });
 
-  // 尖刺 + 警示赤光
   for (const hazard of level.hazards) {
     scene.add.image(hazard.x, hazard.y, TEX.tiles, String(TILE_FRAME.hazardSpike)).setOrigin(0, 0).setDepth(13);
   }
@@ -295,8 +488,8 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     hazardGlow.fillStyle(THEME.hazard, 0.15).fillRect(hazard.x, hazard.y - 4, hazard.width, 10);
   }
 
-  // PRTS 检查点信标
   const checkpointVisuals = level.checkpoints.map((rect, idx) => {
+    const code = checkpointCodePrefix[idx] ?? `CP-0${idx + 1}`;
     const sprite = scene.add.image(rect.x, rect.y, TEX.tiles, String(TILE_FRAME.checkpointOff)).setOrigin(0, 0).setDepth(13);
     const glow = scene.add.image(rect.x + 8, rect.y + 5, TEX.glowOrb)
       .setTint(THEME.orange)
@@ -304,7 +497,7 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0.32)
       .setDepth(12);
-    const label = scene.add.text(rect.x + 8, rect.y - 12, `CP-0${idx + 1}`, {
+    const label = scene.add.text(rect.x + 8, rect.y - 12, code, {
       fontFamily: 'Bender, sans-serif',
       fontSize: '8px',
       fontStyle: 'bold',
@@ -312,10 +505,9 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
       backgroundColor: '#0b1016b8',
       padding: { x: 3, y: 1 },
     }).setOrigin(0.5).setDepth(18);
-    return { sprite, glow, label, x: rect.x + 8, y: rect.y + 6 };
+    return { sprite, glow, label, code, x: rect.x + 8, y: rect.y + 6 };
   });
 
-  // PRTS 官方道具拾取物（应急理智顶液 / 全新装置 / 至纯源石）
   const createPickups = (rects: readonly Rect[], texKey: string, tint: number, scale: number): PickupVisual[] =>
     rects.map((rect) => {
       const cx = rect.x + rect.width / 2;
@@ -338,7 +530,7 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
   const originitePickups = createPickups(level.originitePickups, ITEM_ORIGINITE_KEY, THEME.yellow, 0.75);
 
   // =========================================================================
-  // 体积工业灯光柱（Zone 0/1 暖琥珀吊灯；Zone 2 阳光甲板改用柔和航标灯）
+  // 体积工业吊灯与光柱
   // =========================================================================
   const lampCones: Phaser.GameObjects.Image[] = [];
   const lampOrbs: Phaser.GameObjects.Image[] = [];
@@ -346,30 +538,30 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
   for (const lamp of level.lamps) {
     const cx = lamp.x + lamp.width / 2;
     const cy = lamp.y + lamp.height / 2;
-    const isSunZone = lamp.x >= 240 * RULES.tile;
-    lampFixtures.lineStyle(2, THEME.steelLit, isSunZone ? 0.45 : 0.7).lineBetween(cx, 0, cx, cy);
+    lampFixtures.lineStyle(2, THEME.steelLit, room.theme === 'sunlit' ? 0.45 : 0.7).lineBetween(cx, 0, cx, cy);
     lampFixtures.fillStyle(THEME.steelDark, 1).fillRect(cx - 8, cy - 3, 16, 6);
-    lampFixtures.fillStyle(isSunZone ? THEME.cyanBright : THEME.amber, 1).fillRect(cx - 5, cy + 2, 10, 2);
+    lampFixtures.fillStyle(profile.lampTint, 1).fillRect(cx - 5, cy + 2, 10, 2);
 
     const cone = scene.add.image(cx, cy + 2, TEX.lampCone)
       .setOrigin(0.5, 0)
       .setDisplaySize(132, 220)
+      .setTint(profile.lampTint)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(isSunZone ? 0.14 : 0.36)
+      .setAlpha(profile.lampAlpha)
       .setDepth(18);
     lampCones.push(cone);
 
     const orb = scene.add.image(cx, cy + 4, TEX.glowOrb)
-      .setTint(isSunZone ? THEME.sunGold : THEME.amber)
+      .setTint(profile.lampTint)
       .setDisplaySize(48, 48)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(isSunZone ? 0.36 : 0.5)
+      .setAlpha(0.45)
       .setDepth(18);
     lampOrbs.push(orb);
   }
 
   // =========================================================================
-  // 明日方舟 NPC（极境、棘刺、可露希尔、假博士纸板立牌、真博士）
+  // 明日方舟 NPC（仅绘制当前房间存在的干员与目标）
   // =========================================================================
   let elysiumGlow: Phaser.GameObjects.Image | undefined;
   let elysiumTag: Phaser.GameObjects.Text | undefined;
@@ -419,7 +611,6 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     }).setOrigin(0.5).setDepth(19);
   }
 
-  // 可露希尔（工程部补给站）
   let closureGlow: Phaser.GameObjects.Image | undefined;
   let closureTag: Phaser.GameObjects.Text | undefined;
   let closurePos = { x: 0, y: 0 };
@@ -444,7 +635,6 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     }).setOrigin(0.5).setDepth(19);
   }
 
-  // 猫里奥假博士纸板立牌！
   let fakeDocSprite: Phaser.GameObjects.Sprite | undefined;
   let fakeDocTag: Phaser.GameObjects.Text | undefined;
   let fakeDocPos = { x: 0, y: 0 };
@@ -466,68 +656,72 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     }).setOrigin(0.5).setDepth(19);
   }
 
-  // 真终点：主吊臂上倒挂的真博士
-  const gx = level.goal.x + level.goal.width / 2;
-  const gy = level.goal.y + level.goal.height / 2 - 14;
-  cables.lineStyle(2, THEME.yellow, 0.9).lineBetween(gx, 0, gx, gy - 20);
-  scene.add.sprite(gx, gy, NPC_SHEET_KEY, 8).setOrigin(0.5, 0.5).setDepth(14).play('npc-doctor');
-  const goalGlow = scene.add.image(gx, gy + 8, TEX.glowOrb)
-    .setTint(THEME.sunGold)
-    .setDisplaySize(104, 104)
-    .setBlendMode(Phaser.BlendModes.ADD)
-    .setAlpha(0.6)
-    .setDepth(13);
-  scene.add.text(gx, gy - 42, 'TARGET // 博士', {
-    fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
-    fontSize: '9px',
-    fontStyle: 'bold',
-    color: '#ffd802',
-    backgroundColor: '#14120ad9',
-    padding: { x: 6, y: 2 },
-  }).setOrigin(0.5).setDepth(19);
+  let goalGlow: Phaser.GameObjects.Image | undefined;
+  if (level.goal) {
+    const gx = level.goal.x + level.goal.width / 2;
+    const gy = level.goal.y + level.goal.height / 2 - 14;
+    cables.lineStyle(2, THEME.yellow, 0.9).lineBetween(gx, 0, gx, gy - 20);
+    scene.add.sprite(gx, gy, NPC_SHEET_KEY, 8).setOrigin(0.5, 0.5).setDepth(14).play('npc-doctor');
+    goalGlow = scene.add.image(gx, gy + 8, TEX.glowOrb)
+      .setTint(THEME.sunGold)
+      .setDisplaySize(104, 104)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.6)
+      .setDepth(13);
+    scene.add.text(gx, gy - 42, 'TARGET // 博士', {
+      fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
+      fontSize: '9px',
+      fontStyle: 'bold',
+      color: '#ffd802',
+      backgroundColor: '#14120ad9',
+      padding: { x: 6, y: 2 },
+    }).setOrigin(0.5).setDepth(19);
+  }
 
   // =========================================================================
-  // 主角 M3（四脚着地奔跑跳跃黑猫 Mon3tr + 源石绿眼微光 + 可露希尔护盾环）
+  // 主角 M3（四脚着地奔跑跳跃黑猫 Mon3tr + 源石绿眼微光 + 护盾环）
   // =========================================================================
-  const playerGlow = scene.add.image(level.spawn.x, level.spawn.y, TEX.glowOrb)
+  const startX = level.spawn?.x ?? 64;
+  const startY = level.spawn?.y ?? 358;
+  const playerGlow = scene.add.image(startX, startY, TEX.glowOrb)
     .setTint(THEME.green)
     .setDisplaySize(44, 44)
     .setBlendMode(Phaser.BlendModes.ADD)
     .setAlpha(0.24)
     .setDepth(14);
 
-  const shieldRing = scene.add.circle(level.spawn.x, level.spawn.y, 18)
+  const shieldRing = scene.add.circle(startX, startY, 18)
     .setStrokeStyle(2, THEME.shieldCyan, 0.85)
     .setFillStyle(THEME.shieldCyan, 0.08)
     .setDepth(16)
     .setVisible(false);
 
-  const playerSprite = scene.add.sprite(level.spawn.x, level.spawn.y, CAT_SHEET_KEY, 0)
+  const playerSprite = scene.add.sprite(startX, startY, CAT_SHEET_KEY, 0)
     .setOrigin(0.5, 1)
     .setDepth(15);
   playerSprite.play('m3-idle');
 
   // =========================================================================
-  // L5：前景暗色钢梁遮挡层（室内强、露天阳光甲板淡出）+ 飘尘/阳光微尘 + 阵风风丝
+  // L5：前景暗色钢梁遮挡层 + 主题飘尘/孢子 + 露天阵风风丝
   // =========================================================================
   const fgBeams = scene.add.tileSprite(0, 0, viewW, viewH, TEX.fgBeams)
     .setOrigin(0, 0)
     .setScrollFactor(0)
     .setDepth(24)
-    .setAlpha(0.76);
+    .setAlpha(profile.fgBeamAlpha);
 
-  const dustParticles = Array.from({ length: reducedMotion ? 0 : 34 }, (_, index) => {
+  const dustParticles = Array.from({ length: reducedMotion ? 0 : 30 }, (_, index) => {
     const px = (index * 71) % viewW;
     const py = (index * 47) % viewH;
     const sprite = scene.add.image(px, py, TEX.dust)
       .setScrollFactor(0)
       .setDepth(22)
-      .setTint(index % 4 === 0 ? THEME.amber : THEME.cyanBright)
-      .setAlpha(0.2 + (index % 5) * 0.08);
-    return { sprite, vx: -6 - (index % 4) * 3, vy: -3 - (index % 3) * 2, phase: index * 0.7, warm: index % 4 === 0 };
+      .setTint(index % 3 === 0 ? profile.dustB : profile.dustA)
+      .setAlpha(0.22 + (index % 5) * 0.08);
+    return { sprite, vx: -6 - (index % 4) * 3, vy: -3 - (index % 3) * 2, phase: index * 0.7 };
   });
 
-  const windStreaks = Array.from({ length: reducedMotion ? 0 : 12 }, (_, index) => {
+  const windStreaks = Array.from({ length: reducedMotion || !room.hasWind ? 0 : 12 }, (_, index) => {
     const sprite = scene.add.image((index * 83) % viewW, 36 + (index * 31) % (viewH - 72), TEX.windStreak)
       .setScrollFactor(0)
       .setDepth(23)
@@ -535,7 +729,7 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     return { sprite, speed: 320 + (index % 4) * 75 };
   });
 
-  const vignette = scene.add.graphics().setScrollFactor(0).setDepth(25);
+  const vignette = scene.add.graphics().setScrollFactor(0).setDepth(25).setAlpha(profile.vignetteAlpha);
   vignette.fillGradientStyle(THEME.shadow, THEME.shadow, THEME.shadow, THEME.shadow, 0.42, 0.42, 0, 0).fillRect(0, 0, viewW, 34);
   vignette.fillGradientStyle(THEME.shadow, THEME.shadow, THEME.shadow, THEME.shadow, 0, 0, 0.44, 0.44).fillRect(0, viewH - 36, viewW, 36);
 
@@ -567,7 +761,6 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
 
   function updatePlayer(x: number, y: number, anim: CatAnimKey, facing: 1 | -1, opts?: PlayerRenderOptions) {
     const px = Math.round(x + RULES.bodyWidth / 2);
-    // 四脚小猫 48×48 帧底留白约 3px，加 3px 使四只猫爪严丝合缝踏在甲板上
     const py = Math.round(y + RULES.bodyHeight + 3);
     playerSprite.setPosition(px, py);
     playerSprite.setFlipX(facing === -1);
@@ -575,25 +768,17 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
 
     const invuln = Boolean(opts?.invuln);
     const t = opts?.timeMs ?? 0;
-    if (invuln) {
-      playerSprite.setAlpha(Math.floor(t / 65) % 2 === 0 ? 0.32 : 1);
-    } else {
-      playerSprite.setAlpha(1);
-    }
+    playerSprite.setAlpha(invuln && Math.floor(t / 65) % 2 === 0 ? 0.32 : 1);
 
-    if (opts?.dashing) {
-      playerSprite.setTint(THEME.cyanBright);
-    } else {
-      playerSprite.clearTint();
-    }
+    if (opts?.dashing) playerSprite.setTint(THEME.cyanBright);
+    else playerSprite.clearTint();
 
     const shield = opts?.shield ?? 0;
     if (shield > 0) {
       shieldRing.setVisible(true);
       shieldRing.setPosition(px, py - 14);
       shieldRing.setStrokeStyle(shield >= 2 ? 2.5 : 1.5, shield >= 2 ? THEME.yellow : THEME.shieldCyan, 0.8);
-      const pulse = reducedMotion ? 1 : 0.96 + Math.sin(t * 0.008) * 0.08;
-      shieldRing.setScale(pulse);
+      shieldRing.setScale(reducedMotion ? 1 : 0.96 + Math.sin(t * 0.008) * 0.08);
     } else {
       shieldRing.setVisible(false);
     }
@@ -604,64 +789,40 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     }
   }
 
-  const ZONE1_X = 120 * RULES.tile;
-  const ZONE2_X = 240 * RULES.tile;
-  const FADE_SPAN = 280;
+  const maxScrollX = Math.max(1, level.width - viewW);
 
   function updateCameraEffects(camera: Phaser.Cameras.Scene2D.Camera, timeMs: number, dtMs: number, windActive: boolean) {
     const scrollX = camera.scrollX;
-    const centerX = scrollX + viewW * 0.5;
     const t = timeMs * 0.001;
 
-    // 计算三场景权重：interiorW（舱廊）→ engW（工程部）→ sunW（露天阳光甲板）
-    const toEng = clamp01((centerX - (ZONE1_X - FADE_SPAN * 0.5)) / FADE_SPAN);
-    const toSun = clamp01((centerX - (ZONE2_X - FADE_SPAN * 0.5)) / FADE_SPAN);
-    const interiorW = 1 - toEng;
-    const engW = toEng * (1 - toSun);
-    const sunW = toSun;
-
-    if (interiorBg) {
-      interiorBg.setAlpha(interiorW * 0.95);
-      if (!reducedMotion) interiorBg.tilePositionX = Math.round(scrollX * 0.34);
-    }
-    engFar.setAlpha(engW * 0.95);
-    engMid.setAlpha(engW * 0.86);
-    clouds.setAlpha(engW * 0.36);
-
-    if (sunFar) {
-      sunFar.setAlpha(sunW);
-      const sunShift = reducedMotion ? 0 : Math.round(clamp01((scrollX - (ZONE2_X - 240)) / 1800) * 90);
-      sunFar.setPosition(-sunShift, 0);
-    }
-    sunTint.setAlpha(sunW);
-    for (let i = 0; i < sunBeams.length; i += 1) {
-      const shimmer = reducedMotion ? 1 : 0.84 + Math.sin(t * 1.4 + i * 1.7) * 0.16;
-      sunBeams[i].setAlpha(sunW * 0.42 * shimmer);
-    }
-    haze.setAlpha(1 - sunW * 0.88);
-    fgBeams.setAlpha(Math.max(0.06, 0.78 - sunW * 0.72));
-    vignette.setAlpha(1 - sunW * 0.65);
-
     if (!reducedMotion) {
-      clouds.tilePositionX = Math.round(scrollX * 0.08 + t * 5);
-      engFar.tilePositionX = Math.round(scrollX * 0.22);
-      engMid.tilePositionX = Math.round(scrollX * 0.48);
+      if (clouds) clouds.tilePositionX = Math.round(scrollX * 0.08 + t * 5);
+      if (tileBgFar) tileBgFar.tilePositionX = Math.round(scrollX * 0.26);
+      if (tileBgMid) tileBgMid.tilePositionX = Math.round(scrollX * 0.5);
+      if (panBg) panBg.setPosition(-Math.round(clamp01(scrollX / maxScrollX) * 94), 0);
       fgBeams.tilePositionX = Math.round(scrollX * 1.24);
     }
 
-    // 灯光、NPC 与拾取物呼吸动效
+    for (let i = 0; i < sunBeams.length; i += 1) {
+      const shimmer = reducedMotion ? 1 : 0.84 + Math.sin(t * 1.4 + i * 1.7) * 0.16;
+      sunBeams[i].setAlpha(profile.sunBeamAlpha * shimmer);
+    }
+
     for (let i = 0; i < lampCones.length; i += 1) {
       const pulse = reducedMotion ? 1 : 0.9 + Math.sin(t * 2.1 + i * 1.3) * 0.1;
-      const baseAlpha = i >= 11 ? 0.14 : 0.36;
-      lampCones[i].setAlpha(baseAlpha * pulse);
-      lampOrbs[i].setAlpha(0.46 * pulse);
+      lampCones[i].setAlpha(profile.lampAlpha * pulse);
+      lampOrbs[i].setAlpha(0.45 * pulse);
     }
+
+    for (let i = 0; i < exitGlows.length; i += 1) {
+      exitGlows[i].setAlpha(reducedMotion ? 0.36 : 0.24 + Math.abs(Math.sin(t * 2.6 + i)) * 0.24);
+    }
+
     if (elysiumGlow) elysiumGlow.setAlpha(reducedMotion ? 0.5 : 0.36 + Math.abs(Math.sin(t * 3.4)) * 0.32);
     if (thornsGlow) thornsGlow.setAlpha(reducedMotion ? 0.45 : 0.34 + Math.abs(Math.sin(t * 2.5 + 1)) * 0.28);
     if (closureGlow) closureGlow.setAlpha(reducedMotion ? 0.48 : 0.36 + Math.abs(Math.sin(t * 2.9 + 0.5)) * 0.28);
-    goalGlow.setAlpha(reducedMotion ? 0.55 : 0.45 + Math.abs(Math.sin(t * 2.8)) * 0.28);
+    if (goalGlow) goalGlow.setAlpha(reducedMotion ? 0.55 : 0.45 + Math.abs(Math.sin(t * 2.8)) * 0.28);
 
-    const bob = reducedMotion ? 0 : Math.sin(t * 3.6) * 3;
     for (const group of [sanityPickups, shieldPickups, originitePickups]) {
       for (let i = 0; i < group.length; i += 1) {
         const item = group[i];
@@ -671,9 +832,7 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
         item.glow.setY(y);
       }
     }
-    void bob;
 
-    // 漂浮尘埃：露天阳光甲板自动切换为暖金色阳光微尘
     const dt = Math.min(dtMs, 50) * 0.001;
     const dustWindBoost = windActive ? -110 : 0;
     for (const dust of dustParticles) {
@@ -682,26 +841,19 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
       if (nx < -4) nx += viewW + 8;
       if (ny < -4) ny += viewH + 8;
       dust.sprite.setPosition(nx, ny);
-      if (sunW > 0.5) {
-        dust.sprite.setTint(dust.warm ? THEME.sunBeam : THEME.sunGold);
-      } else {
-        dust.sprite.setTint(dust.warm ? THEME.amber : THEME.cyanBright);
-      }
     }
 
-    // 高空阵风风丝（Zone 2 阵风激活时向左急掠）
     for (const streak of windStreaks) {
-      if (windActive && sunW > 0.25) {
+      if (windActive) {
         let nx = streak.sprite.x - streak.speed * dt;
         if (nx < -40) nx = viewW + 40;
         streak.sprite.setX(nx);
-        streak.sprite.setAlpha(0.52 * sunW);
+        streak.sprite.setAlpha(0.52);
       } else {
         streak.sprite.setAlpha(Math.max(0, streak.sprite.alpha - dt * 2.5));
       }
     }
 
-    // 更新瞬态粒子与残影
     for (let i = fxList.length - 1; i >= 0; i -= 1) {
       const fx = fxList[i];
       fx.life += dtMs;
@@ -798,100 +950,74 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
   function revealInvisible(index: number) {
     const inv = invisibles[index];
     if (!inv) return;
-    inv.sprite.setVisible(true).setPosition(inv.baseX, inv.baseY - 4);
+    inv.sprite.setVisible(true);
     if (!reducedMotion) {
-      scene.tweens.add({
-        targets: inv.sprite,
-        y: inv.baseY,
-        duration: 140,
-        ease: 'Bounce.easeOut',
-      });
-    } else {
-      inv.sprite.setY(inv.baseY);
+      inv.sprite.setY(inv.baseY - 4);
+      scene.tweens.add({ targets: inv.sprite, y: inv.baseY, duration: 110, ease: 'Quad.easeOut' });
     }
-    addSparkBurst(inv.baseX + 8, inv.baseY + 8, THEME.yellow, 8, 80);
+    addSparkBurst(inv.baseX + 8, inv.baseY + 8, THEME.yellow, 8, 70);
   }
 
   function activateCheckpointVisual(index: number) {
     const cp = checkpointVisuals[index];
     if (!cp) return;
     cp.sprite.setFrame(String(TILE_FRAME.checkpointOn));
-    cp.glow.setTint(THEME.cyanBright).setAlpha(0.62);
-    cp.label.setText(`CP-0${index + 1} SYNC`).setColor('#38bdf8');
-    if (reducedMotion) return;
-    const ring = scene.add.circle(cp.x, cp.y, 10).setStrokeStyle(2, THEME.cyanBright, 1).setDepth(20);
-    fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: 380, grow: 3.4 });
-    addSparkBurst(cp.x, cp.y, THEME.cyanBright, 10, 90);
+    cp.glow.setTint(THEME.green).setAlpha(0.55);
+    cp.label.setText(`${cp.code} · SAVED`).setColor('#4ade80');
+    addSparkBurst(cp.x, cp.y, THEME.green, 10, 85);
   }
 
   function collectPickupVisual(kind: 'sanity' | 'shield' | 'originite', index: number) {
     const list = kind === 'sanity' ? sanityPickups : kind === 'shield' ? shieldPickups : originitePickups;
-    const color = kind === 'sanity' ? THEME.orange : kind === 'shield' ? THEME.shieldCyan : THEME.yellow;
     const item = list[index];
     if (!item) return;
     item.sprite.setVisible(false);
     item.glow.setVisible(false);
-    addSparkBurst(item.sprite.x, item.sprite.y, color, 10, 95);
+    const color = kind === 'sanity' ? THEME.orange : kind === 'shield' ? THEME.shieldCyan : THEME.yellow;
+    addSparkBurst(item.sprite.x, item.sprite.y, color, 10, 90);
   }
 
   function spawnDecoyBreakFx(x: number, y: number) {
-    addSparkBurst(x + 8, y + 4, THEME.hazardGlow, 6, 75);
+    addSparkBurst(x + 8, y + 6, THEME.orange, 6, 65);
   }
 
-  function resetVisuals(state: Readonly<{
-    hasDoubleJump: boolean;
-    metClosure: boolean;
-    hitFakeGoal: boolean;
-    checkpointIndex: number;
-    collectedOriginite: ReadonlySet<number>;
-  }>) {
-    for (const d of decoys) {
-      d.sprite.setVisible(true).setAlpha(1).setPosition(d.baseX, d.baseY);
+  function syncPersistentState(state: RoomVisualInitState) {
+    if (elysiumTag) {
+      elysiumTag
+        .setText(state.hasDoubleJump ? 'SIGNAL ONLINE // 二段跳已借出' : 'SIGNAL // 极境')
+        .setColor(state.hasDoubleJump ? '#4ade80' : '#38bdf8');
     }
-    for (const inv of invisibles) {
-      inv.sprite.setVisible(false).setPosition(inv.baseX, inv.baseY);
+    if (closureTag) {
+      closureTag
+        .setText(state.metClosure ? 'GEAR ISSUED // 冲刺与护盾已配发' : 'WORKSHOP // 可露希尔')
+        .setColor(state.metClosure ? '#4ade80' : '#fb7185');
     }
-    for (const trap of fallingTraps) {
-      trap.sprite.setVisible(true).setPosition(trap.baseX, trap.baseY);
-      trap.cable.setVisible(true).setSize(2, trap.baseY);
-      trap.glow.setVisible(true).setPosition(trap.baseX + 8, trap.baseY + 8).setAlpha(0.24);
+    if (fakeDocSprite && fakeDocTag && state.hitFakeGoal) {
+      fakeDocSprite.setFrame(7);
+      fakeDocTag.setText('PRANK // 博士纸板立牌!').setColor('#fb7185');
     }
-    for (const item of sanityPickups) {
-      item.sprite.setVisible(true);
-      item.glow.setVisible(true);
-    }
-    for (const item of shieldPickups) {
-      item.sprite.setVisible(true);
-      item.glow.setVisible(true);
-    }
+    checkpointVisuals.forEach((cp, idx) => {
+      if (state.activatedCheckpoints.has(idx)) {
+        cp.sprite.setFrame(String(TILE_FRAME.checkpointOn));
+        cp.glow.setTint(THEME.green).setAlpha(0.55);
+        cp.label.setText(`${cp.code} · SAVED`).setColor('#4ade80');
+      }
+    });
+    sanityPickups.forEach((item, idx) => {
+      const taken = state.collectedSanity.has(idx);
+      item.sprite.setVisible(!taken);
+      item.glow.setVisible(!taken);
+    });
+    shieldPickups.forEach((item, idx) => {
+      const taken = state.collectedShield.has(idx);
+      item.sprite.setVisible(!taken);
+      item.glow.setVisible(!taken);
+    });
     originitePickups.forEach((item, idx) => {
       const taken = state.collectedOriginite.has(idx);
       item.sprite.setVisible(!taken);
       item.glow.setVisible(!taken);
     });
-    checkpointVisuals.forEach((cp, idx) => {
-      const on = idx <= state.checkpointIndex;
-      cp.sprite.setFrame(String(on ? TILE_FRAME.checkpointOn : TILE_FRAME.checkpointOff));
-      cp.glow.setTint(on ? THEME.cyanBright : THEME.orange).setAlpha(on ? 0.62 : 0.32);
-      cp.label.setText(on ? `CP-0${idx + 1} SYNC` : `CP-0${idx + 1}`).setColor(on ? '#38bdf8' : '#f5b82e');
-    });
-    if (elysiumTag) {
-      if (state.hasDoubleJump) elysiumTag.setText('SIGNAL ONLINE // 二段跳已借出').setColor('#4ade80');
-      else elysiumTag.setText('SIGNAL // 极境').setColor('#38bdf8');
-    }
-    if (closureTag) {
-      if (state.metClosure) closureTag.setText('GEAR ISSUED // 冲刺与护盾已配发').setColor('#4ade80');
-      else closureTag.setText('WORKSHOP // 可露希尔').setColor('#fb7185');
-    }
-    if (fakeDocSprite && fakeDocTag) {
-      if (state.hitFakeGoal) {
-        fakeDocSprite.play('npc-fake-doctor-fall', true);
-        fakeDocTag.setText('PRANK // 博士纸板立牌!').setColor('#fb7185');
-      } else {
-        fakeDocSprite.play('npc-fake-doctor-idle', true);
-        fakeDocTag.setText('TARGET // 博士？').setColor('#ffd802');
-      }
-    }
   }
 
   return {
@@ -916,6 +1042,6 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     activateCheckpointVisual,
     collectPickupVisual,
     spawnDecoyBreakFx,
-    resetVisuals,
+    syncPersistentState,
   };
 }

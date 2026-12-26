@@ -1,0 +1,314 @@
+import type { Run } from '../core/progress';
+import { WORLD_ROOMS, WORLD_ROOM_LIST, type RoomId, type RoomTheme, type WorldRoom } from '../world/worldMap';
+
+export type M3MinimapProps = Readonly<{
+  run?: Run;
+  playerNorm?: Readonly<{ x: number; y: number }>;
+  expanded: boolean;
+  onToggleExpand: () => void;
+}>;
+
+const THEME_FILL: Readonly<Record<RoomTheme, string>> = {
+  interior: '#1c3244',
+  hangar: '#1b2c3d',
+  cargo: '#38291d',
+  workshop: '#3b1c2a',
+  greenhouse: '#163b2d',
+  training: '#2a2e42',
+  sunlit: '#473c17',
+};
+
+const THEME_STROKE: Readonly<Record<RoomTheme, string>> = {
+  interior: '#38bdf8',
+  hangar: '#60a5fa',
+  cargo: '#f5b82e',
+  workshop: '#fb7185',
+  greenhouse: '#4ade80',
+  training: '#f0d878',
+  sunlit: '#ffd802',
+};
+
+function hasUncollectedOriginite(room: WorldRoom, collectedIds: readonly string[]): boolean {
+  return room.level.originitePickups.some((_, idx) => !collectedIds.includes(`${room.id}:${idx}`));
+}
+
+function renderMapSvg(
+  run: Run,
+  playerNorm: Readonly<{ x: number; y: number }>,
+  expanded: boolean,
+) {
+  const cellW = expanded ? 76 : 24;
+  const cellH = expanded ? 52 : 18;
+  const gap = expanded ? 6 : 3;
+  const pad = expanded ? 12 : 6;
+  const totalW = pad * 2 + 6 * cellW + 5 * gap;
+  const totalH = pad * 2 + 4 * cellH + 3 * gap;
+
+  const visited = new Set<RoomId>(run.visitedRooms);
+  const adjacentUnknown = new Set<RoomId>();
+  for (const roomId of visited) {
+    const room = WORLD_ROOMS[roomId];
+    for (const exit of room.exits) {
+      if (!visited.has(exit.targetRoom)) adjacentUnknown.add(exit.targetRoom);
+    }
+  }
+
+  const boxOf = (room: WorldRoom) => ({
+    x: pad + room.gridX * (cellW + gap),
+    y: pad + room.gridY * (cellH + gap),
+    w: room.gridW * cellW + (room.gridW - 1) * gap,
+    h: room.gridH * cellH + (room.gridH - 1) * gap,
+  });
+
+  // 绘制已访问房间的出口通道连线
+  const connectors: Array<{ key: string; x1: number; y1: number; x2: number; y2: number; known: boolean }> = [];
+  const seenPairs = new Set<string>();
+  for (const room of WORLD_ROOM_LIST) {
+    if (!visited.has(room.id)) continue;
+    const a = boxOf(room);
+    for (const exit of room.exits) {
+      const pairKey = [room.id, exit.targetRoom].sort().join('--');
+      if (seenPairs.has(pairKey)) continue;
+      seenPairs.add(pairKey);
+      const target = WORLD_ROOMS[exit.targetRoom];
+      const b = boxOf(target);
+      const known = visited.has(exit.targetRoom);
+      if (exit.side === 'left' || exit.side === 'right') {
+        const yMin = Math.max(a.y, b.y);
+        const yMax = Math.min(a.y + a.h, b.y + b.h);
+        const y = (yMin + yMax) / 2;
+        const leftBox = a.x < b.x ? a : b;
+        const rightBox = a.x < b.x ? b : a;
+        connectors.push({ key: pairKey, x1: leftBox.x + leftBox.w, y1: y, x2: rightBox.x, y2: y, known });
+      } else {
+        const xMin = Math.max(a.x, b.x);
+        const xMax = Math.min(a.x + a.w, b.x + b.w);
+        const x = (xMin + xMax) / 2;
+        const topBox = a.y < b.y ? a : b;
+        const botBox = a.y < b.y ? b : a;
+        connectors.push({ key: pairKey, x1: x, y1: topBox.y + topBox.h, x2: x, y2: botBox.y, known });
+      }
+    }
+  }
+
+  return (
+    <svg
+      className={expanded ? 'm3-map-svg m3-map-svg--expanded' : 'm3-map-svg'}
+      viewBox={`0 0 ${totalW} ${totalH}`}
+      role="img"
+      aria-label={`罗德岛舰内战术地图：当前位于 ${run.sectionTitle}，已探索 ${run.visitedRooms.length} / ${WORLD_ROOM_LIST.length} 个区域`}
+    >
+      {/* 通道连接桥 */}
+      {connectors.map((c) => (
+        <line
+          key={c.key}
+          x1={c.x1}
+          y1={c.y1}
+          x2={c.x2}
+          y2={c.y2}
+          stroke={c.known ? '#7dd3fc' : '#f5b82e'}
+          strokeWidth={expanded ? 3 : 2}
+          strokeDasharray={c.known ? undefined : '2 2'}
+          opacity={c.known ? 0.85 : 0.65}
+        />
+      ))}
+
+      {/* 相邻但未探索房间（空洞骑士风格迷雾提示） */}
+      {WORLD_ROOM_LIST.filter((room) => adjacentUnknown.has(room.id)).map((room) => {
+        const b = boxOf(room);
+        return (
+          <g key={`unknown-${room.id}`}>
+            <rect
+              x={b.x}
+              y={b.y}
+              width={b.w}
+              height={b.h}
+              rx={expanded ? 3 : 1.5}
+              fill="#0c141d"
+              fillOpacity={0.76}
+              stroke="#64748b"
+              strokeWidth={expanded ? 1.5 : 1}
+              strokeDasharray={expanded ? '4 3' : '2 2'}
+            />
+            <text
+              x={b.x + b.w / 2}
+              y={b.y + b.h / 2 + (expanded ? 4 : 3)}
+              textAnchor="middle"
+              fill="#94a3b8"
+              fontSize={expanded ? 13 : 8}
+              fontWeight="700"
+              fontFamily="Bender, sans-serif"
+            >
+              ?
+            </text>
+          </g>
+        );
+      })}
+
+      {/* 已探索房间 */}
+      {WORLD_ROOM_LIST.filter((room) => visited.has(room.id)).map((room) => {
+        const b = boxOf(room);
+        const isCurrent = room.id === run.currentRoomId;
+        const hasOrigin = hasUncollectedOriginite(room, run.collectedOriginiteIds);
+        const hasCheckpoint = room.level.checkpoints.length > 0;
+        const isActiveCp = run.checkpointRoomId === room.id;
+        const hasPendingOperator = (room.level.elysium && !run.rescuedElysium)
+          || (room.level.closure && !run.metClosure)
+          || (room.level.thorns && !run.metThorns);
+        const hasGoal = Boolean(room.level.goal);
+
+        return (
+          <g key={room.id}>
+            <rect
+              x={b.x}
+              y={b.y}
+              width={b.w}
+              height={b.h}
+              rx={expanded ? 3 : 1.5}
+              fill={THEME_FILL[room.theme]}
+              fillOpacity={isCurrent ? 0.96 : 0.78}
+              stroke={isCurrent ? '#edf2f1' : THEME_STROKE[room.theme]}
+              strokeWidth={isCurrent ? (expanded ? 2.4 : 1.8) : (expanded ? 1.4 : 1)}
+            />
+
+            {expanded && (
+              <text
+                x={b.x + b.w / 2}
+                y={b.y + (room.gridH > 1 ? 22 : 17)}
+                textAnchor="middle"
+                fill="#edf2f1"
+                fontSize={11}
+                fontWeight="700"
+                fontFamily="Bender, 'Source Han Sans SC', sans-serif"
+              >
+                {room.shortLabel}
+              </text>
+            )}
+
+            {/* 检查点标记 */}
+            {hasCheckpoint && (
+              <rect
+                x={b.x + (expanded ? 8 : 3)}
+                y={b.y + b.h - (expanded ? 13 : 6)}
+                width={expanded ? 7 : 3.5}
+                height={expanded ? 7 : 3.5}
+                fill={isActiveCp ? '#4ade80' : '#f5b82e'}
+              />
+            )}
+
+            {/* 未收集至纯源石菱形 */}
+            {hasOrigin && (
+              <polygon
+                points={expanded
+                  ? `${b.x + b.w - 14},${b.y + 10} ${b.x + b.w - 9},${b.y + 15} ${b.x + b.w - 14},${b.y + 20} ${b.x + b.w - 19},${b.y + 15}`
+                  : `${b.x + b.w - 6},${b.y + 2.5} ${b.x + b.w - 3.5},${b.y + 5} ${b.x + b.w - 6},${b.y + 7.5} ${b.x + b.w - 8.5},${b.y + 5}`}
+                fill="#ffd802"
+              />
+            )}
+
+            {/* 未互动干员标记 */}
+            {hasPendingOperator && (
+              <circle
+                cx={b.x + b.w - (expanded ? 14 : 6)}
+                cy={b.y + b.h - (expanded ? 11 : 5)}
+                r={expanded ? 4.5 : 2.2}
+                fill={room.level.closure ? '#fb7185' : room.level.thorns ? '#f0d878' : '#38bdf8'}
+              />
+            )}
+
+            {/* 真博士终点标记 */}
+            {hasGoal && (
+              <circle
+                cx={b.x + b.w - (expanded ? 16 : 6)}
+                cy={b.y + b.h / 2}
+                r={expanded ? 5.5 : 2.6}
+                fill="none"
+                stroke="#ffd802"
+                strokeWidth={expanded ? 2 : 1.2}
+              />
+            )}
+
+            {/* M3 当前实时位置闪烁绿点 */}
+            {isCurrent && (
+              <g className="m3-map-player">
+                <circle
+                  cx={b.x + 4 + playerNorm.x * Math.max(4, b.w - 8)}
+                  cy={b.y + 4 + playerNorm.y * Math.max(4, b.h - 8)}
+                  r={expanded ? 6.5 : 3.4}
+                  fill="#4ade80"
+                  fillOpacity={0.32}
+                />
+                <circle
+                  cx={b.x + 4 + playerNorm.x * Math.max(4, b.w - 8)}
+                  cy={b.y + 4 + playerNorm.y * Math.max(4, b.h - 8)}
+                  r={expanded ? 3.8 : 2.1}
+                  fill="#4ade80"
+                  stroke="#0b1016"
+                  strokeWidth={1}
+                />
+              </g>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+export function M3Minimap({ run, playerNorm, expanded, onToggleExpand }: M3MinimapProps) {
+  if (!run) return null;
+  const pos = playerNorm ?? { x: 0.2, y: 0.8 };
+  const totalRooms = WORLD_ROOM_LIST.length;
+
+  return (
+    <>
+      <button
+        type="button"
+        className="m3-minimap"
+        onClick={onToggleExpand}
+        aria-label="展开罗德岛战术地图（快捷键 M）"
+        title="点击或按 M 展开战术地图"
+      >
+        <div className="m3-minimap__head">
+          <span>PRTS // MAP</span>
+          <span>{run.visitedRooms.length}/{totalRooms}</span>
+        </div>
+        {renderMapSvg(run, pos, false)}
+        <span className="m3-minimap__hint">M 展开</span>
+      </button>
+
+      {expanded && (
+        <div className="m3-overlay m3-map-modal" role="dialog" aria-modal="true" aria-label="罗德岛舰内战术地图">
+          <div className="m3-overlay__panel m3-map-modal__panel">
+            <div className="m3-map-modal__head">
+              <div>
+                <span className="m3-eyebrow">PRTS // RHODES ISLAND TACTICAL MAP</span>
+                <h2>{run.sectionTitle}</h2>
+              </div>
+              <button type="button" className="m3-action m3-action--ghost m3-map-modal__close" onClick={onToggleExpand}>
+                关闭 (M)
+              </button>
+            </div>
+
+            {renderMapSvg(run, pos, true)}
+
+            <div className="m3-map-legend">
+              <span><i className="m3-dot m3-dot--player" />M3 当前位置</span>
+              <span><i className="m3-dot m3-dot--unknown" />未探索岔路</span>
+              <span><i className="m3-dot m3-dot--originite" />未收集源石</span>
+              <span><i className="m3-dot m3-dot--cp" />PRTS 检查点</span>
+              <span><i className="m3-dot m3-dot--npc" />待汇合干员</span>
+            </div>
+
+            <div className="m3-result m3-map-stats">
+              <span>区域探索 <strong>{run.visitedRooms.length}/{totalRooms}</strong></span>
+              <span>至纯源石 <strong>{run.originiteCount}/{run.totalOriginite}</strong></span>
+              <span>二段跳 <strong>{run.hasDoubleJump ? '已上线' : '寻极境'}</strong></span>
+              <span>冲刺器 <strong>{run.hasDash ? '已配发' : '寻可露希尔'}</strong></span>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -98,9 +98,9 @@ it('destroys a scene that finishes loading after route unmount', async () => {
   expect(scene.destroy).toHaveBeenCalledOnce();
 });
 
-it('shows tactical HUD, HP/shield, Closure comms, dash control, checkpoint retry and clear summary', async () => {
+it('shows tactical HUD, minimap, HP/shield, Closure comms, dash control, checkpoint retry and clear summary', async () => {
   let report!: (next: M3SceneSnapshot) => void;
-  const scene: M3Scene = { retry: vi.fn(), restartFull: vi.fn(), destroy: vi.fn() };
+  const scene: M3Scene = { retry: vi.fn(), restartFull: vi.fn(), setPaused: vi.fn(), destroy: vi.fn() };
   vi.mocked(createM3Scene).mockImplementation(async (_host, _controls, onStatus) => {
     report = onStatus;
     report(snap());
@@ -111,32 +111,55 @@ it('shows tactical HUD, HP/shield, Closure comms, dash control, checkpoint retry
   root = createRoot(container);
   await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
   expect(container.querySelector('.m3-location')?.textContent).toContain('RHODES ISLAND // PRTS-M3');
-  expect(container.querySelector('.m3-location')?.textContent).toContain('INTERIOR-01 · 舰体舱廊');
+  expect(container.querySelector('.m3-location')?.textContent).toContain('MED-01 · 医务室逃脱廊');
   expect(container.querySelectorAll('.m3-hp__pip--on')).toHaveLength(3);
   expect(container.textContent).toContain('RECALL 00');
   expect(container.querySelector('.m3-chip--boost')).toBeNull();
   expect(container.querySelector('.m3-control--dash')).toBeNull();
+  expect(container.querySelector('.m3-minimap')?.textContent).toContain('1/9');
+
+  // 点击或按 M 展开罗德岛战术大地图并暂停场景
+  const minimapBtn = container.querySelector<HTMLButtonElement>('.m3-minimap')!;
+  await act(async () => minimapBtn.click());
+  expect(container.querySelector('.m3-map-modal')).not.toBeNull();
+  expect(scene.setPaused).toHaveBeenLastCalledWith(true);
+  const area = container.querySelector<HTMLElement>('.m3-play')!;
+  await act(async () => {
+    area.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', bubbles: true }));
+  });
+  expect(container.querySelector('.m3-map-modal')).toBeNull();
+  expect(scene.setPaused).toHaveBeenLastCalledWith(false);
 
   const geared = unlockClosureGear(unlockDoubleJump(createRun()));
   await act(async () => report(snap(
-    { ...geared, zoneIndex: 2, sectionTitle: 'UPPERDECK-03 · 露天阳光甲板', checkpointIndex: 1, originiteCount: 2 },
+    {
+      ...geared,
+      zoneIndex: 2,
+      sectionTitle: 'UPPERDECK-08 · 露天阳光甲板',
+      checkpointIndex: 1,
+      originiteCount: 4,
+      visitedRooms: ['med_corridor', 'central_hub', 'signal_shaft', 'greenhouse', 'training_room', 'sunlit_west'],
+      visitedGreenhouse: true,
+      visitedTraining: true,
+    },
     {
       id: 'closure-gift-1',
       speaker: 'closure',
       speakerName: '可露希尔',
       speakerCode: 'CLOSURE',
-      text: '试用版冲刺推进器和护盾装置免费送你！',
-      durationMs: 3600,
+      text: '冲刺器免费试用！账单寄给博士哦~',
+      durationMs: 2800,
     },
     { dashReady: true, windActive: true },
   )));
   expect(container.querySelector('.m3-viewport--sunlit')).not.toBeNull();
-  expect(container.querySelector('.m3-chip--boost')?.textContent).toContain('SIGNAL BOOST // 二段跳已上线');
+  expect(container.querySelector('.m3-chip--boost')?.textContent).toContain('SIGNAL // 二段跳');
   expect(container.querySelector('.m3-chip--shield')?.textContent).toContain('SHIELD ×1');
-  expect(container.querySelector('.m3-chip--originite')?.textContent).toContain('2/3');
+  expect(container.querySelector('.m3-chip--originite')?.textContent).toContain('4/6');
   expect(container.querySelector('.m3-chip--dash')?.textContent).toContain('DASH // 就绪');
-  expect(container.querySelector('.m3-chip--wind')?.textContent).toContain('WIND // 高空逆风');
+  expect(container.querySelector('.m3-chip--wind')?.textContent).toContain('WIND // 逆风');
   expect(container.querySelector('.m3-control--dash')).not.toBeNull();
+  expect(container.querySelector('.m3-minimap')?.textContent).toContain('6/9');
 
   const comms = container.querySelector('.m3-comms')!;
   expect(comms.className).toContain('m3-comms--closure');
@@ -145,7 +168,7 @@ it('shows tactical HUD, HP/shield, Closure comms, dash control, checkpoint retry
 
   // Checkpoint recall offers both checkpoint continue and full restart
   await act(async () => report(snap({ ...geared, status: 'recalled', recallCount: 2, checkpointIndex: 1 })));
-  expect(container.textContent).toContain('已就近送回检查点 CP-02');
+  expect(container.textContent).toContain('已送回最近检查点 CP-02');
   const buttons = container.querySelectorAll<HTMLButtonElement>('.m3-overlay__actions button');
   expect(buttons).toHaveLength(2);
   await act(async () => buttons[1].click());
@@ -158,16 +181,20 @@ it('shows tactical HUD, HP/shield, Closure comms, dash control, checkpoint retry
     rescuedElysium: true,
     metThorns: true,
     metClosure: true,
+    visitedGreenhouse: true,
+    visitedTraining: true,
     hitFakeGoal: true,
-    originiteCount: 3,
+    originiteCount: 6,
+    visitedRooms: ['med_corridor', 'central_hub', 'signal_shaft', 'lower_cargo', 'closure_workshop', 'greenhouse', 'training_room', 'sunlit_west', 'sunlit_bow'],
   })));
   expect(container.querySelector('.m3-comms')).toBeNull();
   const overlay = container.querySelector('.m3-overlay')!;
   expect(overlay.textContent).toContain('OPERATION CLEAR // RHODES ISLAND');
   expect(overlay.textContent).toContain('营救博士成功！');
-  expect(overlay.textContent).toContain('3/3');
+  expect(overlay.textContent).toContain('9/9');
+  expect(overlay.textContent).toContain('6/6');
   expect(overlay.textContent).toContain('A');
-  expect(overlay.querySelectorAll('.m3-badge--on')).toHaveLength(3);
+  expect(overlay.querySelectorAll('.m3-badge--on')).toHaveLength(5);
   expect(overlay.querySelector('.m3-badge--prank')?.textContent).toContain('已中计');
   expect(overlay.querySelector('.m3-action')?.textContent).toBe('再次潜入');
 });
