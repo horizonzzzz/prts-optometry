@@ -13,6 +13,14 @@ export type Level = Readonly<{
   decoys: readonly Rect[];
   elysium?: Rect;
   thorns?: Rect;
+  closure?: Rect;
+  fakeGoal?: Rect;
+  invisibles: readonly Rect[];
+  fallingTraps: readonly Rect[];
+  checkpoints: readonly Rect[];
+  sanityPickups: readonly Rect[];
+  shieldPickups: readonly Rect[];
+  originitePickups: readonly Rect[];
 }>;
 
 /** 验证场只接受已实现的字符，避免将未来陷阱静默解析为空地。 */
@@ -28,10 +36,18 @@ export function parseLevel(rows: readonly string[]): Level {
   const hazards: Rect[] = [];
   const lamps: Rect[] = [];
   const decoys: Rect[] = [];
+  const invisibles: Rect[] = [];
+  const fallingTraps: Rect[] = [];
+  const checkpoints: Rect[] = [];
+  const sanityPickups: Rect[] = [];
+  const shieldPickups: Rect[] = [];
+  const originitePickups: Rect[] = [];
   let spawn: Level['spawn'] | undefined;
   let goal: Rect | undefined;
   let elysium: Rect | undefined;
   let thorns: Rect | undefined;
+  let closure: Rect | undefined;
+  let fakeGoal: Rect | undefined;
   rows.forEach((row, y) => [...row].forEach((tile, x) => {
     const rect = { x: x * RULES.tile, y: y * RULES.tile, width: RULES.tile, height: RULES.tile };
     switch (tile) {
@@ -41,6 +57,12 @@ export function parseLevel(rows: readonly string[]): Level {
       case '^': hazards.push(rect); break;
       case 'L': lamps.push(rect); break;
       case 'B': decoys.push(rect); break;
+      case 'I': invisibles.push(rect); break;
+      case 'F': fallingTraps.push(rect); break;
+      case 'K': checkpoints.push(rect); break;
+      case 'H': sanityPickups.push(rect); break;
+      case 'A': shieldPickups.push(rect); break;
+      case 'O': originitePickups.push(rect); break;
       case 'E':
         if (elysium) throw new Error('极境救援点必须唯一');
         elysium = rect;
@@ -48,6 +70,14 @@ export function parseLevel(rows: readonly string[]): Level {
       case 'T':
         if (thorns) throw new Error('棘刺彩蛋点必须唯一');
         thorns = rect;
+        break;
+      case 'C':
+        if (closure) throw new Error('可露希尔互动点必须唯一');
+        closure = rect;
+        break;
+      case 'D':
+        if (fakeGoal) throw new Error('假博士立牌必须唯一');
+        fakeGoal = rect;
         break;
       case 'S':
         if (spawn) throw new Error('出生点必须唯一');
@@ -69,6 +99,7 @@ export function parseLevel(rows: readonly string[]): Level {
   if (solids.some((rect) => overlaps(spawnBody, rect) || overlaps(goalRect, rect))) {
     throw new Error('出生点和终点不能与实体砖重叠');
   }
+  checkpoints.sort((a, b) => a.x - b.x);
   return {
     solids,
     platforms,
@@ -79,8 +110,16 @@ export function parseLevel(rows: readonly string[]): Level {
     height: gridRows * RULES.tile,
     lamps,
     decoys,
+    invisibles,
+    fallingTraps,
+    checkpoints,
+    sanityPickups,
+    shieldPickups,
+    originitePickups,
     ...(elysium ? { elysium } : {}),
     ...(thorns ? { thorns } : {}),
+    ...(closure ? { closure } : {}),
+    ...(fakeGoal ? { fakeGoal } : {}),
   };
 }
 
