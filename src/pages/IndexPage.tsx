@@ -23,8 +23,8 @@ export default function IndexPage() {
           </Link>
           <Link className="terminal-module terminal-module--m3" to="/m3">
             <span className="terminal-module__number">01</span>
-            <span className="terminal-module__copy"><small>CUSTODY ACKNOWLEDGEMENT</small><strong>代管责任 · M3</strong><span>横版跳跃 / 引擎验证场已接入</span></span>
-            <span className="terminal-module__state">PROTOTYPE <b aria-hidden="true">↗</b></span>
+            <span className="terminal-module__copy"><small>RHODES DECK // METROIDVANIA</small><strong>代管责任 · M3</strong><span>半像素横版潜行 · 罗德岛甲板与极境/棘刺联动</span></span>
+            <span className="terminal-module__state">ACTIVE <b aria-hidden="true">↗</b></span>
           </Link>
           <div className="terminal-module terminal-module--offline" aria-disabled="true">
             <span className="terminal-module__number">02</span>

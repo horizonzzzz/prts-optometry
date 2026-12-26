@@ -3,13 +3,15 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createM3Scene, type M3Scene } from '../m3/createM3Scene';
-import { createRun } from '../m3/core/progress';
+import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
+import { createRun, unlockDoubleJump } from '../m3/core/progress';
 import type { GameInput } from '../m3/core/input';
-import M3RescuePage from './M3RescuePage';
+import type { StoryLine } from '../m3/core/story';
+import M3RescuePage, { getClearRating } from './M3RescuePage';
 
 vi.mock('../m3/createM3Scene', () => ({ createM3Scene: vi.fn() }));
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const snap = (run = createRun(), activeStory?: StoryLine): M3SceneSnapshot => ({ run, activeStory });
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
 beforeEach(() => {
@@ -28,11 +30,11 @@ afterEach(async () => {
 it('clears held keyboard input on blur and retry, focuses retry, destroys on unmount', async () => {
   let input!: GameInput;
   let report!: Parameters<typeof createM3Scene>[2];
-  const scene: M3Scene = { destroy: vi.fn(), retry: vi.fn(() => report({ ...createRun(), recallCount: 1 })) };
+  const scene: M3Scene = { destroy: vi.fn(), retry: vi.fn(() => report(snap({ ...createRun(), recallCount: 1 }))) };
   vi.mocked(createM3Scene).mockImplementation(async (_host, controls, onStatus) => {
     input = controls;
     report = onStatus;
-    report(createRun());
+    report(snap());
     return scene;
   });
   container = document.createElement('div');
@@ -58,9 +60,12 @@ it('clears held keyboard input on blur and retry, focuses retry, destroys on unm
   window.dispatchEvent(new Event('blur'));
   expect(input.sample()).toMatchObject({ right: false, jump: false });
   key('ArrowLeft');
-  await act(async () => report({ ...createRun(), status: 'recalled', recallCount: 1 }));
+  await act(async () => report(snap({ ...createRun(), status: 'recalled', recallCount: 1 })));
   const retry = container.querySelector<HTMLButtonElement>('.m3-action')!;
   expect(document.activeElement).toBe(retry);
+  expect(container.querySelector('.m3-recall-image')?.tagName).toBe('IMG');
+  expect(container.querySelector('svg.m3-recall-image')).toBeNull();
+  expect(container.textContent).toContain('代管对象已收回医务室 · 累计回收 1 次');
   await act(async () => retry.click());
   expect(scene.retry).toHaveBeenCalledOnce();
   expect(input.sample()).toMatchObject({ left: false, pressed: false });
@@ -81,4 +86,52 @@ it('destroys a scene that finishes loading after route unmount', async () => {
   const scene = { retry: vi.fn(), destroy: vi.fn() };
   await act(async () => finish(scene));
   expect(scene.destroy).toHaveBeenCalledOnce();
+});
+
+it('shows tactical HUD, story comms, double jump badge and clear summary', async () => {
+  let report!: (next: M3SceneSnapshot) => void;
+  vi.mocked(createM3Scene).mockImplementation(async (_host, _controls, onStatus) => {
+    report = onStatus;
+    report(snap());
+    return { retry: vi.fn(), destroy: vi.fn() };
+  });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  expect(container.querySelector('.m3-location')?.textContent).toContain('RHODES ISLAND // PRTS-M3');
+  expect(container.querySelector('.m3-location')?.textContent).toContain('DECK-01 · 外廊甲板');
+  expect(container.textContent).toContain('RECALL 00');
+  expect(container.querySelector('.m3-chip--boost')).toBeNull();
+  await act(async () => report(snap(unlockDoubleJump(createRun()), {
+    id: 'elysium-rescue-1',
+    speaker: 'elysium',
+    speakerName: '极境',
+    speakerCode: 'ELYSIUM',
+    text: '抓稳了！二段跳，拿去用！',
+    durationMs: 3600,
+  })));
+  expect(container.querySelector('.m3-chip--boost')?.textContent).toContain('SIGNAL BOOST // 二段跳已上线');
+  const comms = container.querySelector('.m3-comms')!;
+  expect(comms.className).toContain('m3-comms--elysium');
+  expect(comms.textContent).toContain('ELYSIUM // 极境');
+  expect(comms.textContent).toContain('抓稳了！二段跳，拿去用！');
+  await act(async () => report(snap({
+    ...createRun(),
+    status: 'complete',
+    recallCount: 4,
+    rescuedElysium: true,
+    metThorns: true,
+  })));
+  expect(container.querySelector('.m3-comms')).toBeNull();
+  const overlay = container.querySelector('.m3-overlay')!;
+  expect(overlay.textContent).toContain('OPERATION CLEAR // RHODES ISLAND');
+  expect(overlay.textContent).toContain('营救博士成功！');
+  expect(overlay.textContent).toContain('A');
+  expect(overlay.querySelectorAll('.m3-badge--on')).toHaveLength(2);
+  expect(overlay.querySelector('.m3-action')?.textContent).toBe('再次潜入');
+});
+
+it('maps recall counts to clear ratings', () => {
+  expect([0, 2, 3, 6, 7, 12, 13].map(getClearRating)).toEqual(['S', 'S', 'A', 'A', 'B', 'B', 'C']);
 });

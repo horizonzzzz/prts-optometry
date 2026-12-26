@@ -1,9 +1,25 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { createM3Scene, type M3Scene } from '../m3/createM3Scene';
+import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
-import type { Run } from '../m3/core/progress';
+import type { StoryLine } from '../m3/core/story';
+import recallImage from '../../assets/m3/recall-kaltsit.png';
 import '../styles/m3.scss';
+
+const SPEAKER_CLASS: Record<StoryLine['speaker'], string> = {
+  elysium: 'm3-comms--elysium',
+  thorns: 'm3-comms--thorns',
+  kaltsit: 'm3-comms--kaltsit',
+  doctor: 'm3-comms--doctor',
+  prts: 'm3-comms--prts',
+};
+
+export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
+  if (recallCount <= 2) return 'S';
+  if (recallCount <= 6) return 'A';
+  if (recallCount <= 12) return 'B';
+  return 'C';
+}
 
 export default function M3RescuePage() {
   const host = useRef<HTMLDivElement>(null);
@@ -11,9 +27,11 @@ export default function M3RescuePage() {
   const retry = useRef<HTMLButtonElement>(null);
   const input = useRef(createInput());
   const scene = useRef<M3Scene | null>(null);
-  const [run, setRun] = useState<Run | null>(null);
+  const [snapshot, setSnapshot] = useState<M3SceneSnapshot | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
+  const run = snapshot?.run;
+  const activeStory = run?.status === 'playing' ? snapshot?.activeStory : undefined;
   const active = ready && run?.status === 'playing';
   const [displayNotice, setDisplayNotice] = useState('');
 
@@ -36,7 +54,7 @@ export default function M3RescuePage() {
     let mounted: M3Scene | undefined;
     const controls = input.current;
     void createM3Scene(host.current!, controls, (next) => {
-      if (!cancelled) setRun(next);
+      if (!cancelled) setSnapshot(next);
     }).then((next) => {
       if (cancelled) { next.destroy(); return; }
       mounted = next;
@@ -100,9 +118,22 @@ export default function M3RescuePage() {
             <nav className="m3-tools" aria-label="游戏选项">
               <Link to="/index" className="m3-tool" aria-label="返回游戏菜单">‹</Link>
               <button type="button" className="m3-tool" onClick={toggleFullscreen} aria-label="切换全屏">⛶</button>
-              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动<br />空格 / Z / ↑ 跳跃<br />短按低跳，长按高跳<br />往右上方的旗帜前进！</p></details>
+              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动<br />空格 / Z / ↑ 跳跃<br />短按低跳，长按高跳<br />救下极境解锁二段跳，与棘刺碰面后冲向舰桥吊臂救下博士。</p></details>
             </nav>
-            <div className="m3-location" aria-hidden="true"><span>01 · 罗德岛</span><strong>甲板大逃跑</strong></div>
+            <div className="m3-location" aria-hidden="true">
+              <span className="m3-location__eyebrow">RHODES ISLAND // PRTS-M3</span>
+              <strong>{run?.sectionTitle ?? 'DECK-01 · 外廊甲板'}</strong>
+              <div className="m3-location__meta">
+                <span className="m3-chip">RECALL {String(run?.recallCount ?? 0).padStart(2, '0')}</span>
+                {run?.hasDoubleJump && <span className="m3-chip m3-chip--boost">SIGNAL BOOST // 二段跳已上线</span>}
+              </div>
+            </div>
+            {activeStory && (
+              <div className={`m3-comms ${SPEAKER_CLASS[activeStory.speaker]}`} role="status" aria-live="polite">
+                <span className="m3-comms__tag">{activeStory.speakerCode} // {activeStory.speakerName}</span>
+                <span className="m3-comms__text">{activeStory.text}</span>
+              </div>
+            )}
             {displayNotice && <p className="m3-notice" role="status">{displayNotice}</p>}
             <div className="m3-controls m3-controls--move" aria-label="移动控制">
               {(['left', 'right'] as const).map((action) => <button key={action} type="button"
@@ -120,20 +151,29 @@ export default function M3RescuePage() {
                 跳跃 ↑
               </button>
             </div>
-            {(!ready || error) && <div className="m3-overlay" role="status"><p>{error ? '画面加载失败，请检查浏览器的 WebGL 支持。' : '小猫正在溜上甲板…'}</p></div>}
+            {(!ready || error) && <div className="m3-overlay" role="status"><div className="m3-overlay__panel"><p>{error ? '画面加载失败，请检查浏览器的 WebGL 支持。' : '小猫正在溜上甲板…'}</p></div></div>}
             {ready && run?.status === 'recalled' && <div className="m3-overlay">
-              <svg className="m3-recall-image" viewBox="0 0 240 180" role="img" aria-label="回收完成：小猫被拎回。当前为静态占位图。">
-                <path fill="#8dada7" d="M0 150h240v30H0zM16 154V28h70v126z" />
-                <path fill="#b17e58" d="M86 34h78v14H86zM150 42h14v36h-14z" />
-                <path fill="#202a30" d="M140 82l-4-16 16 10h16l16-10-4 16v48h-40zM140 116h-12v-18h-7v26h19z" />
-                <path fill="#4ade80" d="M147 88h5v4h-5zM166 88h5v4h-5z" />
-                <path fill="#ffc364" d="M0 151h240v3H0z" />
-              </svg>
-              <button ref={retry} type="button" className="m3-action" onClick={restart}>重试</button>
+              <div className="m3-overlay__panel">
+                <span className="m3-eyebrow">PRTS // ASSET RECALLED</span>
+                <img src={recallImage} className="m3-recall-image" alt="回收完成：凯尔希面无表情地拎起小猫 M3。" />
+                <p className="m3-overlay__sub">代管对象已收回医务室 · 累计回收 {run.recallCount} 次</p>
+                <button ref={retry} type="button" className="m3-action" onClick={restart}>重新出发</button>
+              </div>
             </div>}
             {ready && run?.status === 'complete' && <div className="m3-overlay" role="status">
-              <span className="m3-eyebrow">NICE JUMP!</span><h2>甲板试跑成功！</h2>
-              <p>本轮回收 {run.recallCount} 次</p><button ref={retry} className="m3-action" type="button" onClick={restart}>再试一次</button>
+              <div className="m3-overlay__panel">
+                <span className="m3-eyebrow">OPERATION CLEAR // RHODES ISLAND</span>
+                <h2>营救博士成功！</h2>
+                <div className="m3-result">
+                  <span>回收次数 <strong>{run.recallCount}</strong></span>
+                  <span>评级 <strong className="m3-result__rating">{getClearRating(run.recallCount)}</strong></span>
+                </div>
+                <div className="m3-result__badges">
+                  <span className={`m3-badge ${run.rescuedElysium ? 'm3-badge--on' : ''}`}>极境互动 {run.rescuedElysium ? '✓' : '—'}</span>
+                  <span className={`m3-badge ${run.metThorns ? 'm3-badge--on' : ''}`}>棘刺互动 {run.metThorns ? '✓' : '—'}</span>
+                </div>
+                <button ref={retry} className="m3-action" type="button" onClick={restart}>再次潜入</button>
+              </div>
             </div>}
             <div className="m3-rotate" role="status">
               <span className="m3-rotate__phone" aria-hidden="true" />
@@ -142,7 +182,7 @@ export default function M3RescuePage() {
             </div>
           </div>
         </section>
-        <p className="m3-instructions" id="m3-instructions">M3 营救行动 · 甲板试跑。方向键 / A·D 移动，空格 / Z / ↑ 跳跃；触屏使用左下与右下按钮，短按低跳、长按高跳。沿悬吊平台向右上方的旗帜前进。正式救援关卡制作中。</p>
+        <p className="m3-instructions" id="m3-instructions">M3 营救行动 · 甲板试跑。方向键 / A·D 移动，空格 / Z / ↑ 跳跃；触屏使用左下与右下按钮，短按低跳、长按高跳。救下极境解锁二段跳，与棘刺碰面后冲向舰桥吊臂救下博士。</p>
       </div>
     </main>
   );
