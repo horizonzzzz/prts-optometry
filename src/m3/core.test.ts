@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createCatAnimState, updateCatAnim } from './core/animation';
 import { computeCrossfadeGains, getRoomBgmTrack, getTrackBaseVolume } from './core/audioPlan';
 import {
+  CHASE_RULES,
+  createChaseState,
+  stepChase,
+} from './core/chase';
+import {
   COMBAT_RULES,
   createClosureDrone,
   createCombatState,
@@ -48,6 +53,7 @@ import {
   markFakeGoalHit,
   markPrtsCoreDiscovered,
   markThornsMet,
+  refillAtCheckpoint,
   retryRun,
   setSection,
   setSectionTitle,
@@ -71,6 +77,7 @@ import {
   type WorldRoom,
 } from './world/worldMap';
 import { loadLdtkWorld, serializeWorldToLdtk } from './world/ldtkWorld';
+import { CHASE_CORRIDOR } from './world/chaseCorridor';
 import { GYM_WAREHOUSE, GYM_ZONES } from './world/gymWarehouse';
 import rhodesWorldRaw from './world/rhodes-world.ldtk?raw';
 import { SANDBOX, SANDBOX_ROWS } from './world/sandbox';
@@ -737,13 +744,17 @@ describe('M3 story feed', () => {
       'bomb_slug_prank', 'drone_deflect_prank',
       'mimic_crate_wake', 'runaway_sanity_flee', 'runaway_sanity_catch',
       'fake_cp_trapped', 'fake_cp_exposed',
+      'chase_start', 'chase_caught',
     ]));
-    expect(keys).toHaveLength(32);
+    expect(keys).toHaveLength(34);
     for (const key of keys) {
       const lines = STORY_TRIGGERS[key];
       expect(lines.length).toBeGreaterThan(0);
-      if (key === 'fake_doctor' || key === 'goal_doctor' || key === 'prts_core_scare') expect(lines).toHaveLength(2);
-      else expect(lines).toHaveLength(1);
+      if (key === 'fake_doctor' || key === 'goal_doctor' || key === 'prts_core_scare' || key === 'chase_start') {
+        expect(lines).toHaveLength(2);
+      } else {
+        expect(lines).toHaveLength(1);
+      }
       for (const line of lines) {
         expect(line.text).toMatch(/[\u4e00-\u9fff]/);
         expect(line.text.length).toBeLessThanOrEqual(26);
@@ -1557,26 +1568,22 @@ describe('M3 extended input and environmental movement', () => {
 });
 
 describe('M3 closure shop', () => {
-  it('defines five catalog items with exact prices and repeatability', () => {
-    expect(SHOP_CATALOG).toHaveLength(5);
+  it('defines four streamlined practical and funny catalog items with exact prices', () => {
+    expect(SHOP_CATALOG).toHaveLength(4);
     expect(SHOP_CATALOG.map((item) => item.id)).toEqual([
-      'emergency_potion', 'armor_plate', 'shield_capacitor', 'prts_radar', 'wind_boots',
+      'emergency_potion', 'shield_capacitor', 'prts_radar', 'wind_boots',
     ]);
-    expect(getShopItem('emergency_potion')).toEqual({
-      id: 'emergency_potion', name: '应急理智顶液', code: 'SANITY-MAX',
-      desc: '立即回满生命；满血时额外补充 1 层护盾', price: 120, repeatable: true, icon: 'sanity',
-    });
-    expect(getShopItem('armor_plate')).toMatchObject({
-      name: '罗德岛防弹甲板', code: 'ARMOR-MK2', price: 250, repeatable: false, icon: 'device',
+    expect(getShopItem('emergency_potion')).toMatchObject({
+      id: 'emergency_potion', code: 'SANITY-MAX', price: 120, repeatable: true, icon: 'sanity',
     });
     expect(getShopItem('shield_capacitor')).toMatchObject({
-      name: '护盾扩容电容', code: 'SHIELD-CAP', price: 300, repeatable: false, icon: 'device',
+      code: 'SHIELD-CAP', price: 260, repeatable: false, icon: 'device',
     });
     expect(getShopItem('prts_radar')).toMatchObject({
-      name: 'PRTS 全舰探矿芯片', code: 'PRTS-SCAN', price: 220, repeatable: false, icon: 'orundum',
+      code: 'PRTS-SCAN', price: 200, repeatable: false, icon: 'orundum',
     });
     expect(getShopItem('wind_boots')).toMatchObject({
-      name: '磁力防滑猫爪靴', code: 'MAG-PAWS', price: 280, repeatable: false, icon: 'originite',
+      code: 'MAG-PAWS', price: 260, repeatable: false, icon: 'originite',
     });
   });
 
@@ -1611,14 +1618,14 @@ describe('M3 closure shop', () => {
 
     const capacitor = buyShopItem(rich, 'shield_capacitor');
     expect(capacitor.run).toMatchObject({
-      lmd: 1700, maxShield: 3, shield: 2, purchasedShopItems: ['shield_capacitor'],
+      lmd: 1740, maxShield: 3, shield: 2, purchasedShopItems: ['shield_capacitor'],
     });
 
     const radar = buyShopItem(rich, 'prts_radar');
-    expect(radar.run).toMatchObject({ lmd: 1780, hasRadar: true, purchasedShopItems: ['prts_radar'] });
+    expect(radar.run).toMatchObject({ lmd: 1800, hasRadar: true, purchasedShopItems: ['prts_radar'] });
 
     const boots = buyShopItem(rich, 'wind_boots');
-    expect(boots.run).toMatchObject({ lmd: 1720, hasWindBoots: true, purchasedShopItems: ['wind_boots'] });
+    expect(boots.run).toMatchObject({ lmd: 1740, hasWindBoots: true, purchasedShopItems: ['wind_boots'] });
 
     expect(buyShopItem({ ...createRun(), lmd: 50, hp: 2 }, 'emergency_potion')).toEqual({
       run: { ...createRun(), lmd: 50, hp: 2 }, bought: false, reason: 'insufficient_lmd',
@@ -1817,6 +1824,52 @@ describe('M3 LDtk 1.5.3 world pipeline', () => {
     const reloaded = loadLdtkWorld(reserialized);
     expect(reloaded.rowMap).toEqual(WORLD_ROOM_ROW_MAP);
     expect(reloaded.rooms).toEqual(WORLD_ROOMS);
+
+    // 12 房整活与缓冲分配校验：主秀房携带对应积木，枢纽/隐藏房保持纯粹无干扰
+    expect(WORLD_ROOMS.med_corridor.enemies?.map((e) => e.kind)).toEqual(['slug']);
+    expect(WORLD_ROOMS.med_corridor.pranks?.dropFloors).toHaveLength(1);
+    expect(WORLD_ROOMS.med_corridor.pranks?.killerProps).toHaveLength(1);
+    expect(WORLD_ROOMS.central_hub.enemies).toBeUndefined();
+    expect(WORLD_ROOMS.prts_core.enemies).toBeUndefined();
+    expect(WORLD_ROOMS.signal_shaft.enemies?.map((e) => e.kind)).toEqual(['prank_slug']);
+    expect(WORLD_ROOMS.greenhouse.mimics?.map((m) => m.kind)).toEqual(['mimic_crate']);
+    expect(WORLD_ROOMS.lower_cargo.enemies?.map((e) => e.kind)).toEqual(['bomb_slug', 'bomb_slug']);
+    expect(WORLD_ROOMS.closure_workshop.mimics?.map((m) => m.kind)).toEqual(['runaway_sanity']);
+    expect(WORLD_ROOMS.pipeway.enemies?.map((e) => e.kind)).toEqual(['slug']);
+    expect(WORLD_ROOMS.reactor_conduit.drones).toHaveLength(1);
+    expect(WORLD_ROOMS.command_deck.mimics?.map((m) => m.kind)).toEqual(['fake_checkpoint']);
+    expect(WORLD_ROOMS.command_deck.pranks?.popupSpikes).toHaveLength(1);
+    expect(WORLD_ROOMS.command_deck.pranks?.flyingSpikes).toHaveLength(1);
+    expect(WORLD_ROOMS.training_room.drones).toHaveLength(1);
+    expect(WORLD_ROOMS.sunlit_west.enemies?.map((e) => e.kind)).toEqual(['bomb_slug']);
+    expect(WORLD_ROOMS.sunlit_west.pranks?.killerProps).toHaveLength(1);
+    expect(WORLD_ROOMS.sunlit_west.pranks?.flyingSpikes).toHaveLength(1);
+    expect(WORLD_ROOMS.sunlit_bow.enemies?.map((e) => e.kind)).toEqual(['prank_slug']);
+    expect(WORLD_ROOMS.sunlit_bow.drones).toHaveLength(1);
+  });
+
+  it('refills HP and shield at checkpoints and runs the Kaltsit chase finale cleanly', () => {
+    const hurt = { ...createRun(), hp: 1, shield: 0 };
+    expect(refillAtCheckpoint(hurt)).toMatchObject({ hp: 3, shield: 1 });
+    const fullWithTwoShields = { ...createRun(), hp: 3, shield: 2 };
+    expect(refillAtCheckpoint(fullWithTwoShields)).toBe(fullWithTwoShields);
+
+    let chase = createChaseState(80);
+    expect(chase).toMatchObject({ active: true, timeLeftMs: CHASE_RULES.durationMs, caught: false, timedOut: false });
+    chase = stepChase(chase, 200, 1000);
+    expect(chase.chaseX).toBeGreaterThan(80 + CHASE_RULES.startOffsetPx);
+    expect(chase.timeLeftMs).toBe(CHASE_RULES.durationMs - 1000);
+    const caught = stepChase({ ...chase, chaseX: 190 }, 200, 100);
+    expect(caught.caught).toBe(true);
+
+    expect(CHASE_CORRIDOR.rows).toHaveLength(27);
+    expect(CHASE_CORRIDOR.rows[0]).toHaveLength(120);
+    expect(CHASE_CORRIDOR.room.level.spawn).toBeDefined();
+    expect(CHASE_CORRIDOR.room.level.goal).toBeDefined();
+    expect(CHASE_CORRIDOR.room.pranks?.dropFloors).toHaveLength(2);
+    expect(CHASE_CORRIDOR.room.pranks?.killerProps).toHaveLength(1);
+    expect(CHASE_CORRIDOR.room.pranks?.popupSpikes).toHaveLength(1);
+    expect(CHASE_CORRIDOR.room.pranks?.flyingSpikes).toHaveLength(1);
   });
 });
 

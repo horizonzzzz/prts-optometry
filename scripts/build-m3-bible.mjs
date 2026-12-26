@@ -47,14 +47,14 @@ const statusItems = [
   { id: '08', name: 'PRTS 6 分区原版 BGM + Web Audio 音效', state: 'locked', note: '按主题映射 6 首本地 MP3；prts_core 静默；切区交叉淡入淡出' },
   { id: '09', name: '每房 ≥10 格战斗预留平地', state: 'locked', note: 'row 24 主地面连续无起伏；prts_core 不参与战斗' },
   { id: '10', name: 'Combat_Reserved 层', state: 'locked', note: '战斗/敌人布点只写该层，不改地形 ASCII 与既有 4 层校验' },
-  { id: '11', name: '猫爪挥击 / 下劈手感', state: 'pending', note: '先在 Gym 调范围、硬直、击退与 Pogo 弹跳高度' },
-  { id: '12', name: '巡逻源石虫', state: 'pending', note: '基础靶子 + 装睡/突然加速变体；C1 先行' },
-  { id: '13', name: '可露希尔失控无人机', state: 'pending', note: '悬浮巡航 + 可拍回能量弹；C2 先行' },
-  { id: '14', name: '伪装整活怪', state: 'pending', note: '长腿源石箱 / 逃跑假理智液；C3 先行' },
-  { id: '15', name: '0.5s 房口复活 + 检查点传送改造', state: 'pending', note: '死亡回当前房入口；CP-01~04 改为满血满盾补给 + 小地图传送锚点' },
-  { id: '16', name: '轻量化商店调整', state: 'pending', note: '收束为 3~4 件实用 + 整活道具' },
-  { id: '17', name: '凯尔希大追捕逃脱通道', state: 'pending', note: '1~2 屏、30~45 秒、3~4 个塌陷/假路牌，冲进逃生艇结算' },
-  { id: '18', name: '美术精绘替换', state: 'pending', note: '程序占位先行；手感与房间锁定后再用 Blender/生图统一精绘' },
+  { id: '11', name: '猫爪挥击 / 下劈手感', state: 'locked', note: '水平挥击 + 空中 ↓+攻击 Pogo（不踩尖刺）；已全量接入主线' },
+  { id: '12', name: '巡逻源石虫（含突进/自爆）', state: 'locked', note: '普通/突进/高能自爆虫已按分配表铺设进 rhodes-world.ldtk' },
+  { id: '13', name: '可露希尔失控无人机', state: 'locked', note: '悬浮巡航 + 能量弹弹反/Pogo；已铺设进反应堆、训练室与舰首' },
+  { id: '14', name: '伪装整活怪', state: 'locked', note: '长腿源石箱 / 逃跑假理智液 / 火箭假检查点；已铺设进温室、工坊与舰桥' },
+  { id: '15', name: '0.5s 房口复活 + 检查点传送', state: 'locked', note: '死亡 0.5s 拎回本房入口；CP-01~04 改为满血+护盾补给 + 小地图传送' },
+  { id: '16', name: '轻量化商店调整（4 件）', state: 'locked', note: '收束为 4 件实用 + 整活道具（真理智液/护盾电容/探矿芯片/磁力靴）' },
+  { id: '17', name: '凯尔希大追捕逃脱通道', state: 'pending', note: '35 秒限时冲刺 + 4 个整活坑；主线救博士后自动接入，Gym 可点「追捕终章」直测' },
+  { id: '18', name: '美术精绘替换', state: 'pending', note: '程序占位先行；玩法全部跑通后再用 Blender/生图统一精绘' },
 ];
 
 const gymBays = [

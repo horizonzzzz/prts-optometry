@@ -21,29 +21,32 @@ export type ShopItemDef = Readonly<{
 
 export const SHOP_CATALOG: readonly ShopItemDef[] = [
   {
-    id: 'emergency_potion', name: '应急理智顶液', code: 'SANITY-MAX',
-    desc: '立即回满生命；满血时额外补充 1 层护盾', price: 120, repeatable: true, icon: 'sanity',
+    id: 'emergency_potion', name: '绝不长腿的真理智液', code: 'SANITY-MAX',
+    desc: '可露希尔打包票不会逃跑：立即回满生命，满血补 1 层护盾', price: 120, repeatable: true, icon: 'sanity',
   },
   {
-    id: 'armor_plate', name: '罗德岛防弹甲板', code: 'ARMOR-MK2',
-    desc: '最大生命永久 +1，并立刻回复 1 点生命', price: 250, repeatable: false, icon: 'device',
+    id: 'shield_capacitor', name: '防坑护盾扩容电容', code: 'SHIELD-CAP',
+    desc: '护盾上限升至 3 并立刻 +2 层护盾，专治初见杀笑点', price: 260, repeatable: false, icon: 'device',
   },
   {
-    id: 'shield_capacitor', name: '护盾扩容电容', code: 'SHIELD-CAP',
-    desc: '护盾上限提升至 3，并立刻充能 +2 层护盾', price: 300, repeatable: false, icon: 'device',
-  },
-  {
-    id: 'prts_radar', name: 'PRTS 全舰探矿芯片', code: 'PRTS-SCAN',
-    desc: '战术地图永久标出全舰普通区域、源石与干员', price: 220, repeatable: false, icon: 'orundum',
+    id: 'prts_radar', name: 'PRTS 避坑探矿芯片', code: 'PRTS-SCAN',
+    desc: '战术地图永久标出全舰普通区域、源石与干员位置', price: 200, repeatable: false, icon: 'orundum',
   },
   {
     id: 'wind_boots', name: '磁力防滑猫爪靴', code: 'MAG-PAWS',
-    desc: '跑速 +15%，高空逆风与输送带阻力减半', price: 280, repeatable: false, icon: 'originite',
+    desc: '跑速 +15%，高空逆风与输送带阻力减半，追捕逃命利器', price: 260, repeatable: false, icon: 'originite',
   },
 ];
 
+const EXTRA_LEGACY_ITEMS: Readonly<Partial<Record<ShopItemId, ShopItemDef>>> = {
+  armor_plate: {
+    id: 'armor_plate', name: '罗德岛防弹甲板', code: 'ARMOR-MK2',
+    desc: '最大生命永久 +1，并立刻回复 1 点生命', price: 250, repeatable: false, icon: 'device',
+  },
+};
+
 export function getShopItem(id: ShopItemId): ShopItemDef {
-  const item = SHOP_CATALOG.find((entry) => entry.id === id);
+  const item = SHOP_CATALOG.find((entry) => entry.id === id) ?? EXTRA_LEGACY_ITEMS[id];
   if (!item) throw new Error(`未知商店商品：${id}`);
   return item;
 }

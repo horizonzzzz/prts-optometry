@@ -12,6 +12,9 @@ export type M3MinimapProps = Readonly<{
   run?: Run;
   playerNorm?: Readonly<{ x: number; y: number }>;
   expanded: boolean;
+  unlockedCheckpointRooms?: readonly RoomId[];
+  onFastTravel?: (roomId: RoomId) => void;
+  onRestartFull?: () => void;
   onToggleExpand: () => void;
 }>;
 
@@ -308,11 +311,20 @@ function renderMapSvg(
   );
 }
 
-export function M3Minimap({ run, playerNorm, expanded, onToggleExpand }: M3MinimapProps) {
+export function M3Minimap({
+  run,
+  playerNorm,
+  expanded,
+  unlockedCheckpointRooms,
+  onFastTravel,
+  onRestartFull,
+  onToggleExpand,
+}: M3MinimapProps) {
   if (!run) return null;
   const pos = playerNorm ?? { x: 0.2, y: 0.8 };
   const normalVisited = run.visitedRooms.filter((id) => !WORLD_ROOMS[id].secret).length;
   const foundSecret = run.visitedRooms.includes('prts_core');
+  const fastTravelRooms = (unlockedCheckpointRooms ?? []).filter((id) => WORLD_ROOMS[id].level.checkpoints.length > 0);
 
   return (
     <>
@@ -339,12 +351,37 @@ export function M3Minimap({ run, playerNorm, expanded, onToggleExpand }: M3Minim
                 <span className="m3-eyebrow">PRTS // RHODES ISLAND TACTICAL MAP</span>
                 <h2>{run.sectionTitle}</h2>
               </div>
-              <button type="button" className="m3-action m3-action--ghost m3-map-modal__close" onClick={onToggleExpand}>
-                关闭 (M)
-              </button>
+              <div className="m3-map-modal__actions">
+                {onRestartFull && (
+                  <button type="button" className="m3-action m3-action--ghost m3-map-modal__close" onClick={onRestartFull}>
+                    从头开始
+                  </button>
+                )}
+                <button type="button" className="m3-action m3-action--ghost m3-map-modal__close" onClick={onToggleExpand}>
+                  关闭 (M)
+                </button>
+              </div>
             </div>
 
             {renderMapSvg(run, pos, true)}
+
+            {fastTravelRooms.length > 0 && onFastTravel && (
+              <div className="m3-map-warp" role="group" aria-label="PRTS 检查点快速传送">
+                <span className="m3-map-warp__label">检查点快速传送（满血+护盾）：</span>
+                <div className="m3-map-warp__list">
+                  {fastTravelRooms.map((cpRoomId, idx) => (
+                    <button
+                      key={cpRoomId}
+                      type="button"
+                      className={`m3-map-warp__btn ${cpRoomId === run.currentRoomId ? 'm3-map-warp__btn--here' : ''}`}
+                      onClick={() => onFastTravel(cpRoomId)}
+                    >
+                      CP-0{idx + 1} · {WORLD_ROOMS[cpRoomId].shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="m3-map-legend">
               <span><i className="m3-dot m3-dot--player" />M3 当前位置</span>

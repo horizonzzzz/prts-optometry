@@ -57,12 +57,14 @@ export default function M3RescuePage() {
   const input = useRef(createInput());
   const scene = useRef<M3Scene | null>(null);
   const lastScareAt = useRef<number | undefined>(undefined);
+  const lastQuickRespawnAt = useRef<number | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<M3SceneSnapshot | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [scareActive, setScareActive] = useState(false);
+  const [quickRecallActive, setQuickRecallActive] = useState(false);
   const [muted, setMuted] = useState(false);
   const run = snapshot?.run;
   const modalOpen = mapExpanded || shopOpen;
@@ -189,6 +191,16 @@ export default function M3RescuePage() {
     return () => window.clearTimeout(timer);
   }, [snapshot?.prtsScareAt]);
 
+  // 0.5 秒凯尔希极速回收轻提示（不弹阻塞遮罩）
+  useEffect(() => {
+    const at = snapshot?.quickRespawnAt;
+    if (!at || at === lastQuickRespawnAt.current) return;
+    lastQuickRespawnAt.current = at;
+    setQuickRecallActive(true);
+    const timer = window.setTimeout(() => setQuickRecallActive(false), 780);
+    return () => window.clearTimeout(timer);
+  }, [snapshot?.quickRespawnAt]);
+
   function press(event: ReactPointerEvent<HTMLButtonElement>, action: InputAction) {
     if (!active || event.button !== 0) return;
     event.preventDefault();
@@ -300,6 +312,16 @@ export default function M3RescuePage() {
                   <button type="button" className="m3-gym-btn" onClick={() => scene.current?.gymResetTargets?.()}>
                     重置机关/怪
                   </button>
+                  <button
+                    type="button"
+                    className="m3-gym-btn m3-gym-btn--warn"
+                    onClick={() => {
+                      scene.current?.gymStartChase?.();
+                      playArea.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    追捕终章
+                  </button>
                 </div>
                 <div className="m3-gym-bar__row m3-gym-bar__zones">
                   {GYM_ZONES.map((zone) => (
@@ -324,8 +346,29 @@ export default function M3RescuePage() {
                 run={run}
                 playerNorm={snapshot?.playerNorm}
                 expanded={mapExpanded}
+                unlockedCheckpointRooms={snapshot?.unlockedCheckpointRooms}
+                onFastTravel={(targetRoomId) => {
+                  setMapExpanded(false);
+                  scene.current?.setPaused?.(false);
+                  input.current.clear();
+                  scene.current?.fastTravel?.(targetRoomId);
+                  playArea.current?.focus({ preventScroll: true });
+                }}
+                onRestartFull={restartFromStart}
                 onToggleExpand={toggleMap}
               />
+            )}
+            {snapshot?.chaseTimeLeftMs !== undefined && run?.status === 'playing' && (
+              <div className="m3-chase-hud" role="status" aria-live="off">
+                <span className="m3-chase-hud__tag">KAL&apos;TSIT CHASE</span>
+                <strong>{(snapshot.chaseTimeLeftMs / 1000).toFixed(1)}s · 冲进右侧逃生艇！</strong>
+              </div>
+            )}
+            {quickRecallActive && (
+              <div className="m3-quick-recall" role="status" aria-live="polite">
+                <img src={portraitKaltsit} alt="" aria-hidden="true" className="m3-quick-recall__portrait" />
+                <span>凯尔希回收 #{run?.recallCount ?? 1} · 0.5s 拎回本房入口</span>
+              </div>
             )}
             <div className="m3-location" aria-hidden="true">
               <span className="m3-location__eyebrow">RHODES ISLAND // PRTS-M3</span>

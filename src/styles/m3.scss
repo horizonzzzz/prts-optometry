@@ -754,6 +754,95 @@
 .m3-action:hover { filter: brightness(1.12); }
 .m3-action:active { transform: translateY(2px); filter: brightness(.92); }
 
+.m3-map-modal__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.m3-map-warp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid #38bdf844;
+  background: #0d1a26c8;
+}
+.m3-map-warp__label {
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 700;
+}
+.m3-map-warp__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.m3-map-warp__btn {
+  padding: 4px 9px;
+  border: 1px solid #4ade8099;
+  background: #0a291ce0;
+  color: #bbf7d0;
+  font: 700 11px/1.2 Bender, 'Source Han Sans SC', sans-serif;
+  cursor: pointer;
+}
+.m3-map-warp__btn:hover { filter: brightness(1.18); }
+.m3-map-warp__btn--here { border-color: var(--m3-yellow); color: var(--m3-yellow); }
+
+.m3-quick-recall {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px 5px 6px;
+  border: 1px solid #fb7185cc;
+  border-left: 3px solid var(--m3-rose);
+  background: #170a10eb;
+  color: #ffe4e6;
+  font: 700 12px/1.2 Bender, 'Source Han Sans SC', sans-serif;
+  letter-spacing: .04em;
+  pointer-events: none;
+  box-shadow: 0 6px 20px #00000088;
+}
+.m3-quick-recall__portrait {
+  width: 24px;
+  height: 24px;
+  object-fit: cover;
+  image-rendering: pixelated;
+  border: 1px solid #fb7185aa;
+}
+.m3-chase-hud {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border: 1px solid #fb7185e6;
+  border-left: 3px solid var(--m3-yellow);
+  background: linear-gradient(135deg, #3b0a18eb, #140b12eb);
+  color: #fff1f2;
+  font: 700 12px/1.2 Bender, 'Source Han Sans SC', sans-serif;
+  letter-spacing: .06em;
+  pointer-events: none;
+  box-shadow: 0 6px 22px #f43f5e44;
+}
+.m3-chase-hud__tag {
+  padding: 2px 6px;
+  background: #f43f5e;
+  color: #0b1016;
+  font-size: 10px;
+  letter-spacing: .12em;
+}
+
 .m3-rotate { display: none; }
 @media (orientation: portrait) and (pointer: coarse) {
   .m3-rotate {

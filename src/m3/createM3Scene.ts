@@ -20,6 +20,11 @@ import npcsExtraSheetUrl from '../../assets/m3/npcs-extra-sheet.png';
 import npcsSheetUrl from '../../assets/m3/npcs-sheet.png';
 import { createCatAnimState, updateCatAnim, type CatAnimState } from './core/animation';
 import {
+  createChaseState,
+  stepChase,
+  type ChaseState,
+} from './core/chase';
+import {
   COMBAT_RULES,
   createClosureDrone,
   createCombatState,
@@ -68,6 +73,7 @@ import {
   markFakeGoalHit,
   markPrtsCoreDiscovered,
   markThornsMet,
+  refillAtCheckpoint,
   retryRun,
   unlockClosureGear,
   unlockDoubleJump,
@@ -108,6 +114,7 @@ import {
 } from './render/drawScene';
 import { createM3Audio } from './render/m3Audio';
 import { THEME } from './render/theme';
+import { CHASE_CORRIDOR } from './world/chaseCorridor';
 import { GYM_WAREHOUSE, GYM_ZONES } from './world/gymWarehouse';
 import { overlaps } from './world/level';
 import {
@@ -129,6 +136,9 @@ export type M3SceneSnapshot = Readonly<{
   nearClosure?: boolean;
   nearVine?: boolean;
   prtsScareAt?: number;
+  quickRespawnAt?: number;
+  unlockedCheckpointRooms?: readonly RoomId[];
+  chaseTimeLeftMs?: number;
   playerNorm?: Readonly<{ x: number; y: number }>;
   gymMode?: boolean;
   gymWindEnabled?: boolean;
@@ -141,6 +151,7 @@ export type M3SceneOptions = Readonly<{
 export type M3Scene = {
   retry(): void;
   restartFull?(): void;
+  fastTravel?(roomId: RoomId): void;
   setPaused?(paused: boolean, reason?: 'map' | 'shop'): void;
   unlockAudio?(): void;
   setMuted?(muted: boolean): void;
@@ -150,6 +161,7 @@ export type M3Scene = {
   gymToggleWind?(): void;
   gymTeleport?(zoneId: string): void;
   gymResetTargets?(): void;
+  gymStartChase?(): void;
   destroy(): void;
 };
 
@@ -199,6 +211,7 @@ type RoomInitData = Readonly<{
   spawnX?: number;
   spawnY?: number;
   facing?: 1 | -1;
+  chase?: boolean;
 }>;
 
 // 为全图检查点分配稳定全局序号（0..3），供 HUD 与小地图显示 CP-01 ~ CP-04
@@ -255,14 +268,18 @@ export function createM3Scene(
       }
       : createRun(TOTAL_ORIGINITE_COUNT);
     let gymWindEnabled = false;
+    let chaseMode = false;
     let gymAnchor = { x: GYM_ZONES[0].x, y: GYM_ZONES[0].y };
     let storyFeed: StoryFeed = createStoryFeed();
     let elapsedMs = 0;
     let prtsScareAt: number | undefined;
+    let quickRespawnAt: number | undefined;
     const audio = createM3Audio(reducedMotion);
     const collectedSanity = new Set<string>();
     const collectedShield = new Set<string>();
     const activatedCheckpoints = new Set<string>();
+    const unlockedCheckpointRooms = new Set<RoomId>();
+    const scarredPranksByRoom = new Map<RoomId, Set<string>>();
     let activeSceneRef: RhodesWorldScene | null = null;
 
     class RhodesWorldScene extends Phaser.Scene {
@@ -290,6 +307,9 @@ export function createM3Scene(
       });
       private prankGfx!: Phaser.GameObjects.Graphics;
       private prankLabels = new Map<string, Phaser.GameObjects.Text>();
+      private chaseState: ChaseState | null = null;
+      private chaseGfx!: Phaser.GameObjects.Graphics;
+      private chaseLabel: Phaser.GameObjects.Text | null = null;
       private slashGfx!: Phaser.GameObjects.Graphics;
       private enemyGfx!: Phaser.GameObjects.Graphics;
       private animState: CatAnimState = createCatAnimState();
@@ -298,6 +318,13 @@ export function createM3Scene(
       private knockbackVx = 0;
       private dashFxCooldownMs = 0;
       private transitionLockMs = 0;
+      private quickRespawnTimerMs = 0;
+      private roomEntrySpawn: { roomId: RoomId; spawnX: number; spawnY: number; facing: 1 | -1 } = {
+        roomId: INITIAL_ROOM_ID,
+        spawnX: 48,
+        spawnY: 358,
+        facing: 1,
+      };
       private transitioning = false;
       private wasGrounded = false;
       private hasSteppedOnce = false;
@@ -311,6 +338,9 @@ export function createM3Scene(
       private lastEmittedNearClosure?: boolean;
       private lastEmittedNearVine?: boolean;
       private lastEmittedScareAt?: number;
+      private lastEmittedQuickRespawnAt?: number;
+      private lastEmittedUnlockedCpCount = 0;
+      private lastEmittedChaseTenths = -1;
       private lastEmittedNormX = -1;
       private lastEmittedNormY = -1;
       private loop = createFixedLoop(() => this.fixedStep());
@@ -347,25 +377,38 @@ export function createM3Scene(
         if (disposed) return;
         try {
           activeSceneRef = this;
-          const initial = gymMode
-            ? { roomId: GYM_WAREHOUSE.room.id, x: GYM_ZONES[0].x, y: GYM_ZONES[0].y }
-            : getInitialSpawn();
-          const roomId: RoomId = data?.roomId ?? initial.roomId;
-          const spawnX = data?.spawnX ?? initial.x;
-          const spawnY = data?.spawnY ?? initial.y;
-          this.room = gymMode ? GYM_WAREHOUSE.room : getRoom(roomId);
+          if (data?.chase !== undefined) chaseMode = data.chase;
+          const chaseSpawn = CHASE_CORRIDOR.room.level.spawn ?? { x: 78, y: 358 };
+          const initial = chaseMode
+            ? { roomId: CHASE_CORRIDOR.room.id, x: chaseSpawn.x, y: chaseSpawn.y }
+            : gymMode
+              ? { roomId: GYM_WAREHOUSE.room.id, x: GYM_ZONES[0].x, y: GYM_ZONES[0].y }
+              : getInitialSpawn();
+          const roomId: RoomId = chaseMode ? CHASE_CORRIDOR.room.id : (data?.roomId ?? initial.roomId);
+          const spawnX = chaseMode ? chaseSpawn.x : (data?.spawnX ?? initial.x);
+          const spawnY = chaseMode ? chaseSpawn.y : (data?.spawnY ?? initial.y);
+          this.roomEntrySpawn = { roomId, spawnX, spawnY, facing: data?.facing ?? 1 };
+          this.quickRespawnTimerMs = 0;
+          this.room = chaseMode ? CHASE_CORRIDOR.room : gymMode ? GYM_WAREHOUSE.room : getRoom(roomId);
           const level = this.room.level;
 
           this.movement = createMovement();
           this.combat = createCombatState();
-          this.enemies = gymMode ? GYM_WAREHOUSE.enemies.map(createPatrolEnemy) : [];
-          this.drones = gymMode ? GYM_WAREHOUSE.drones.map(createClosureDrone) : [];
-          this.mimics = gymMode ? GYM_WAREHOUSE.mimics.map(createMimicCreature) : [];
+          this.chaseState = chaseMode ? createChaseState(spawnX) : null;
+          const roomEnemies = chaseMode ? [] : gymMode ? GYM_WAREHOUSE.enemies : (this.room.enemies ?? []);
+          const roomDrones = chaseMode ? [] : gymMode ? GYM_WAREHOUSE.drones : (this.room.drones ?? []);
+          const roomMimics = chaseMode ? [] : gymMode ? GYM_WAREHOUSE.mimics : (this.room.mimics ?? []);
+          const roomPranks = chaseMode
+            ? (CHASE_CORRIDOR.room.pranks ?? { dropFloors: [], killerProps: [], popupSpikes: [], flyingSpikes: [] })
+            : gymMode
+              ? GYM_WAREHOUSE.pranks
+              : (this.room.pranks ?? { dropFloors: [], killerProps: [], popupSpikes: [], flyingSpikes: [] });
+          this.enemies = roomEnemies.map(createPatrolEnemy);
+          this.drones = roomDrones.map(createClosureDrone);
+          this.mimics = roomMimics.map(createMimicCreature);
           this.orbs = [];
           this.orbSeq = 0;
-          this.pranks = gymMode
-            ? createPrankWorldState(GYM_WAREHOUSE.pranks)
-            : createPrankWorldState({ dropFloors: [], killerProps: [], popupSpikes: [], flyingSpikes: [] });
+          this.pranks = createPrankWorldState(roomPranks);
           this.prankLabels.clear();
           this.animState = createCatAnimState();
           if (data?.facing) {
@@ -397,7 +440,18 @@ export function createM3Scene(
           this.visuals = drawScene(this, this.room, reducedMotion, cpCodes);
           this.prankGfx = this.add.graphics().setDepth(16);
           this.enemyGfx = this.add.graphics().setDepth(18);
+          this.chaseGfx = this.add.graphics().setDepth(22);
           this.slashGfx = this.add.graphics().setDepth(21);
+          this.chaseLabel = chaseMode
+            ? this.add.text(0, 118, '凯尔希体检追捕中!', {
+              fontFamily: "Bender, 'Source Han Sans SC', sans-serif",
+              fontSize: '10px',
+              fontStyle: 'bold',
+              color: '#ffe4e6',
+              backgroundColor: '#881337dd',
+              padding: { x: 4, y: 2 },
+            }).setOrigin(1, 0.5).setDepth(23)
+            : null;
 
           for (const prop of this.pranks.killerProps) {
             const label = this.add.text(prop.x + prop.width / 2, prop.y + prop.height / 2, 'SAFE', {
@@ -408,12 +462,14 @@ export function createM3Scene(
             }).setOrigin(0.5).setDepth(17);
             this.prankLabels.set(prop.id, label);
           }
+          const roomScars = scarredPranksByRoom.get(roomId);
           for (const floor of this.pranks.dropFloors) {
-            const scar = this.add.text(floor.x + floor.width / 2, floor.baseY + 8, '螺丝没拧紧', {
+            const seenBefore = Boolean(roomScars?.has(floor.id));
+            const scar = this.add.text(floor.x + floor.width / 2, floor.baseY - 10, seenBefore ? '上次掉这了' : '螺丝没拧紧', {
               fontFamily: "SourceHan, 'Noto Sans SC', sans-serif",
               fontSize: '7px',
               color: '#fde68a',
-            }).setOrigin(0.5).setDepth(15).setVisible(false);
+            }).setOrigin(0.5).setDepth(15).setVisible(seenBefore);
             this.prankLabels.set(`scar:${floor.id}`, scar);
           }
           for (const mimic of this.mimics) {
@@ -427,7 +483,7 @@ export function createM3Scene(
           }
 
           // 实验大仓库内绘制 A1~T2 编号铭牌，做到“可见即可得”
-          if (gymMode) {
+          if (gymMode && !chaseMode) {
             const signGfx = this.add.graphics().setDepth(9);
             for (const zone of GYM_ZONES) {
               const bx = Math.max(24, zone.x - 16);
@@ -642,6 +698,7 @@ export function createM3Scene(
             resolve({
               retry: () => activeSceneRef?.retry(false),
               restartFull: () => activeSceneRef?.retry(true),
+              fastTravel: (targetRoomId: RoomId) => activeSceneRef?.fastTravelToCheckpoint(targetRoomId),
               setPaused: (nextPaused: boolean, reason?: 'map' | 'shop') => {
                 paused = nextPaused;
                 if (nextPaused) {
@@ -684,7 +741,14 @@ export function createM3Scene(
               },
               gymResetTargets: () => {
                 if (!gymMode) return;
+                chaseMode = false;
                 activeSceneRef?.resetGymTargets();
+              },
+              gymStartChase: () => {
+                if (!gymMode) return;
+                run = { ...run, status: 'playing', hp: run.maxHp, shield: Math.max(1, run.shield), hasDoubleJump: true, hasDash: true };
+                storyFeed = createStoryFeed();
+                activeSceneRef?.startChaseFinale();
               },
               destroy: () => {
                 disposed = true;
@@ -718,6 +782,11 @@ export function createM3Scene(
         const zone = GYM_ZONES.find((z) => z.id === zoneId);
         if (!zone || !this.body) return;
         gymAnchor = { x: zone.x, y: zone.y };
+        if (chaseMode) {
+          chaseMode = false;
+          this.scene.restart({ roomId: GYM_WAREHOUSE.room.id, spawnX: zone.x, spawnY: zone.y, facing: 1, chase: false });
+          return;
+        }
         this.player.setPosition(zone.x, zone.y);
         this.body.position.set(zone.x, zone.y);
         this.body.setVelocity(0, 0);
@@ -749,13 +818,41 @@ export function createM3Scene(
         });
       }
 
+      startChaseFinale() {
+        chaseMode = true;
+        audio.playSfx('unlock');
+        this.triggerNarrative('chase_start');
+        this.scene.restart({ roomId: CHASE_CORRIDOR.room.id, chase: true });
+      }
+
       private drawCombatVisuals() {
+        this.chaseGfx.clear();
+        if (chaseMode && this.chaseState) {
+          const wallX = Math.round(this.chaseState.chaseX);
+          const sweepLeft = Math.max(0, wallX - 240);
+          const sweepW = Math.max(0, wallX - sweepLeft);
+          if (sweepW > 0) {
+            this.chaseGfx.fillStyle(0x881337, 0.32).fillRect(sweepLeft, 0, sweepW, RULES.height);
+          }
+          this.chaseGfx.fillStyle(0xf43f5e, 0.88).fillRect(wallX - 4, 0, 5, RULES.height);
+          this.chaseGfx.fillStyle(0x4ade80, 0.95).fillRect(wallX + 1, 0, 2, RULES.height);
+          if (this.chaseLabel) {
+            this.chaseLabel.setPosition(wallX - 6, Math.max(96, Math.min(340, this.body.y)));
+          }
+        }
+
         this.prankGfx.clear();
 
         // 1. 诈尸塌陷地板（与普通甲板几乎一致，塌落后留下吐槽标语）
+        const activeRoomScars = scarredPranksByRoom.get(this.room.id);
         for (const floor of this.pranks.dropFloors) {
           const scarLabel = this.prankLabels.get(`scar:${floor.id}`);
-          if (scarLabel) scarLabel.setVisible(floor.scarShown && floor.state !== 'intact');
+          if (scarLabel) {
+            const triggeredNow = floor.scarShown && floor.state !== 'intact';
+            const scarredBefore = Boolean(activeRoomScars?.has(floor.id));
+            scarLabel.setVisible(triggeredNow || scarredBefore);
+            if (triggeredNow) scarLabel.setText('螺丝没拧紧');
+          }
           if (floor.state === 'gone') continue;
           const jitterX = floor.state === 'shaking' && !reducedMotion ? (floor.timerFrames % 2 === 0 ? -1 : 1) : 0;
           const fx = Math.round(floor.x + jitterX);
@@ -1076,6 +1173,7 @@ export function createM3Scene(
         const playerNorm = this.getPlayerNorm();
         const movedEnough = Math.abs(playerNorm.x - this.lastEmittedNormX) >= 0.03
           || Math.abs(playerNorm.y - this.lastEmittedNormY) >= 0.05;
+        const chaseTenths = chaseMode && this.chaseState ? Math.ceil(this.chaseState.timeLeftMs / 100) : -1;
         if (
           !force
           && !movedEnough
@@ -1086,6 +1184,9 @@ export function createM3Scene(
           && this.nearClosure === this.lastEmittedNearClosure
           && this.nearVine === this.lastEmittedNearVine
           && prtsScareAt === this.lastEmittedScareAt
+          && quickRespawnAt === this.lastEmittedQuickRespawnAt
+          && unlockedCheckpointRooms.size === this.lastEmittedUnlockedCpCount
+          && chaseTenths === this.lastEmittedChaseTenths
         ) return;
         this.lastEmittedRun = run;
         this.lastEmittedStoryId = activeStory?.id;
@@ -1094,6 +1195,9 @@ export function createM3Scene(
         this.lastEmittedNearClosure = this.nearClosure;
         this.lastEmittedNearVine = this.nearVine;
         this.lastEmittedScareAt = prtsScareAt;
+        this.lastEmittedQuickRespawnAt = quickRespawnAt;
+        this.lastEmittedUnlockedCpCount = unlockedCheckpointRooms.size;
+        this.lastEmittedChaseTenths = chaseTenths;
         this.lastEmittedNormX = playerNorm.x;
         this.lastEmittedNormY = playerNorm.y;
         onStatus({
@@ -1104,10 +1208,46 @@ export function createM3Scene(
           nearClosure: this.nearClosure,
           nearVine: this.nearVine,
           prtsScareAt,
+          quickRespawnAt,
+          unlockedCheckpointRooms: [...unlockedCheckpointRooms],
+          ...(chaseMode && this.chaseState ? { chaseTimeLeftMs: this.chaseState.timeLeftMs } : {}),
           playerNorm,
           gymMode,
           gymWindEnabled,
         });
+      }
+
+      fastTravelToCheckpoint(targetRoomId: RoomId) {
+        if (gymMode || !unlockedCheckpointRooms.has(targetRoomId)) return;
+        const targetRoom = getRoom(targetRoomId);
+        const cp = targetRoom.level.checkpoints[0];
+        if (!cp) return;
+        run = refillAtCheckpoint(run);
+        const spawn = {
+          x: cp.x + (RULES.tile - RULES.bodyWidth) / 2,
+          y: cp.y + RULES.tile - RULES.bodyHeight,
+        };
+        this.transitionToRoom(targetRoomId, spawn);
+      }
+
+      private triggerQuickRespawn() {
+        if (this.quickRespawnTimerMs > 0 || this.transitioning) return;
+        audio.playSfx('recall');
+        input.clear();
+        run = {
+          ...run,
+          status: 'playing',
+          hp: 0,
+          recallCount: run.recallCount + 1,
+        };
+        quickRespawnAt = Date.now();
+        this.quickRespawnTimerMs = reducedMotion ? 180 : 480;
+        this.body.setVelocity(0, 0);
+        this.body.setAllowGravity(false);
+        if (!reducedMotion) {
+          this.cameras.main.flash(200, 217, 56, 72, true);
+        }
+        this.emitSnapshot(true);
       }
 
       private transitionToRoom(targetRoom: RoomId, targetSpawn: Readonly<{ x: number; y: number }>) {
@@ -1210,14 +1350,14 @@ export function createM3Scene(
         this.visuals.spawnHitFx(px, py, result.absorbedByShield);
 
         if (result.recalled) {
-          audio.playSfx('recall');
           if (gymMode) {
+            audio.playSfx('recall');
             this.resetGymTargets();
             return;
           }
-          audio.setDucked(true, 0.4);
-          input.clear();
-          this.emitSnapshot(true);
+          // 还原 recallCount 避免 triggerQuickRespawn 重复累加，再执行 0.5s 房口极速复活
+          run = { ...run, recallCount: Math.max(0, run.recallCount - 1) };
+          this.triggerQuickRespawn();
           return;
         }
         audio.playSfx(result.absorbedByShield ? 'shieldBlock' : 'hurt');
@@ -1233,7 +1373,7 @@ export function createM3Scene(
       }
 
       private fixedStep() {
-        if (run.status !== 'playing' || this.transitioning || paused) return;
+        if (run.status !== 'playing' || this.transitioning || paused || this.quickRespawnTimerMs > 0) return;
         const level = this.room.level;
         const roomId = this.room.id;
         const prevAirJumpUsed = this.movement.airJumpUsed;
@@ -1380,6 +1520,9 @@ export function createM3Scene(
                 const trig = triggerDropFloor(this.pranks, floor.id);
                 if (trig.justTriggered) {
                   this.pranks = trig.state;
+                  let scars = scarredPranksByRoom.get(roomId);
+                  if (!scars) { scars = new Set(); scarredPranksByRoom.set(roomId, scars); }
+                  scars.add(floor.id);
                   audio.playSfx('dropFloorWarn');
                   this.triggerNarrative('drop_floor_prank');
                 }
@@ -1439,7 +1582,7 @@ export function createM3Scene(
           }
         }
 
-        // PRTS 检查点激活
+        // PRTS 检查点激活：满血满盾补给 + 解锁小地图快速传送锚点
         level.checkpoints.forEach((cp, idx) => {
           const cpKey = `${roomId}:${idx}`;
           const globalIdx = GLOBAL_CHECKPOINT_INDEX.get(cpKey) ?? idx;
@@ -1451,9 +1594,12 @@ export function createM3Scene(
             };
             const firstTime = !activatedCheckpoints.has(cpKey);
             const changedAnchor = run.checkpointIndex !== globalIdx || run.checkpointRoomId !== roomId;
-            if (firstTime || changedAnchor) {
+            const refilled = refillAtCheckpoint(run);
+            const didRefill = refilled !== run;
+            if (firstTime || changedAnchor || didRefill) {
               activatedCheckpoints.add(cpKey);
-              run = activateRoomCheckpoint(run, globalIdx, roomId, pos);
+              unlockedCheckpointRooms.add(roomId);
+              run = activateRoomCheckpoint(refilled, globalIdx, roomId, pos);
               this.visuals.activateCheckpointVisual(idx);
               audio.playSfx('checkpoint');
               if (firstTime) this.triggerNarrative('checkpoint');
@@ -1600,25 +1746,26 @@ export function createM3Scene(
           }
         }
 
-        // 1. 坠入非通道深渊：Gym 模式瞬间回当前展区起点，正式模式触发凯尔希回收
+        // 1. 坠入非通道深渊：追捕段与正式模式均执行 0.5s 极速复活，Gym 普通展区瞬间重置
         const fellInPit = this.body.y > level.height - 4;
         if (fellInPit) {
-          audio.playSfx('recall');
-          if (gymMode) {
-            this.player.setPosition(gymAnchor.x, gymAnchor.y);
-            this.body.position.set(gymAnchor.x, gymAnchor.y);
-            this.body.setVelocity(0, 0);
-            this.body.setAllowGravity(true);
-            this.movement = createMovement();
-            this.combat = createCombatState();
+          if (gymMode && !chaseMode) {
+            audio.playSfx('recall');
             this.resetGymTargets();
             return;
           }
-          audio.setDucked(true, 0.4);
-          input.clear();
-          run = finishStep(run, true, false);
-          this.emitSnapshot(true);
+          this.triggerQuickRespawn();
           return;
+        }
+
+        // 1.2 终章「凯尔希大追捕」倒计时与追捕线推进
+        if (chaseMode && this.chaseState) {
+          this.chaseState = stepChase(this.chaseState, this.body.x, RULES.stepMs);
+          if (this.chaseState.caught || this.chaseState.timedOut) {
+            this.triggerNarrative('chase_caught');
+            this.triggerQuickRespawn();
+            return;
+          }
         }
 
         // 1.5 轻动作战斗：推进源石虫（含高能自爆虫）、可露希尔无人机与可拍回能量弹
@@ -1849,7 +1996,7 @@ export function createM3Scene(
           if (run.status !== 'playing') return;
         }
 
-        // 3. 真终点营救博士
+        // 3. 真终点营救博士：首次救到博士切入「凯尔希大追捕逃脱通道」，逃出通道后正式通关
         let reachedGoal = false;
         if (level.goal) {
           const goalZone = {
@@ -1859,6 +2006,10 @@ export function createM3Scene(
             height: level.goal.height + 32,
           };
           reachedGoal = overlaps(rect, goalZone);
+        }
+        if (reachedGoal && !chaseMode && !gymMode) {
+          this.startChaseFinale();
+          return;
         }
         const next = finishStep(run, false, reachedGoal);
 
@@ -1892,15 +2043,30 @@ export function createM3Scene(
         audio.setDucked(false);
 
         if (fullReset || wasComplete) {
-          run = createRun(TOTAL_ORIGINITE_COUNT);
+          chaseMode = false;
+          run = gymMode
+            ? {
+              ...createRun(TOTAL_ORIGINITE_COUNT),
+              hasDoubleJump: true,
+              hasDash: true,
+              shield: 1,
+              sectionTitle: GYM_WAREHOUSE.room.title,
+              currentRoomId: GYM_WAREHOUSE.room.id,
+            }
+            : createRun(TOTAL_ORIGINITE_COUNT);
           storyFeed = createStoryFeed();
           prtsScareAt = undefined;
+          quickRespawnAt = undefined;
           collectedSanity.clear();
           collectedShield.clear();
           activatedCheckpoints.clear();
-          const initial = getInitialSpawn();
-          this.triggerNarrative('start');
-          this.scene.restart({ roomId: initial.roomId, spawnX: initial.x, spawnY: initial.y, facing: 1 });
+          unlockedCheckpointRooms.clear();
+          scarredPranksByRoom.clear();
+          const initial = gymMode
+            ? { roomId: GYM_WAREHOUSE.room.id, x: GYM_ZONES[0].x, y: GYM_ZONES[0].y }
+            : getInitialSpawn();
+          if (!gymMode) this.triggerNarrative('start');
+          this.scene.restart({ roomId: initial.roomId, spawnX: initial.x, spawnY: initial.y, facing: 1, chase: false });
           return;
         }
 
@@ -1925,7 +2091,16 @@ export function createM3Scene(
         const clampedDelta = Math.min(Math.max(delta, 0), 50);
         if (!paused && !document.hidden && document.hasFocus()) {
           elapsedMs += clampedDelta;
-          this.loop.advance(delta);
+          if (this.quickRespawnTimerMs > 0) {
+            this.quickRespawnTimerMs = Math.max(0, this.quickRespawnTimerMs - clampedDelta);
+            if (this.quickRespawnTimerMs === 0) {
+              run = { ...run, status: 'playing', hp: run.maxHp };
+              this.scene.restart({ ...this.roomEntrySpawn, chase: chaseMode });
+              return;
+            }
+          } else {
+            this.loop.advance(delta);
+          }
         }
         this.visuals.updatePlayer(this.body.x, this.body.y, this.animState.anim, this.animState.facing, {
           invuln: this.invulnTimerMs > 0,

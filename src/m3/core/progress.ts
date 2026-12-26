@@ -115,6 +115,13 @@ export function retryRun(run: Run): Run {
   return { ...run, status: 'playing', hp: run.maxHp };
 }
 
+/** PRTS 检查点重定位：激活/回访即回满血量并至少补齐 1 层护盾。 */
+export function refillAtCheckpoint(run: Run): Run {
+  const nextShield = Math.min(run.maxShield, Math.max(run.shield, 1));
+  if (run.hp === run.maxHp && run.shield === nextShield) return run;
+  return { ...run, hp: run.maxHp, shield: nextShield };
+}
+
 export function unlockDoubleJump(run: Run): Run {
   if (run.hasDoubleJump && run.rescuedElysium) return run;
   const first = !run.rescuedElysium;

@@ -1,5 +1,16 @@
 import { parseRoom } from './level';
 import type { Rect, RoomLevel } from './level';
+import type { DroneSpawn, PatrolEnemyKind, PatrolEnemySpawn } from '../core/combat';
+import type { MimicKind, MimicSpawn } from '../core/mimics';
+import type {
+  DropFloorDef,
+  FlyingSpikeDef,
+  FlyingSpikeDir,
+  KillerPropDef,
+  KillerPropStyle,
+  PopupSpikeDef,
+  PrankSpawns,
+} from '../core/pranks';
 import type { StoryTriggerKey } from '../core/story';
 
 export type RoomId =
@@ -101,6 +112,10 @@ export type WorldRoom = Readonly<{
   level: RoomLevel;
   movingPlatforms: readonly MovingPlatform[];
   exits: readonly RoomExit[];
+  enemies?: readonly PatrolEnemySpawn[];
+  drones?: readonly DroneSpawn[];
+  mimics?: readonly MimicSpawn[];
+  pranks?: PrankSpawns;
 }>;
 
 export type LdtkFieldValue = string | number | boolean | null;
@@ -602,10 +617,124 @@ const EXIT_ENTITY_DEF: LdtkEntityDef = makeEntityDef({
   fieldDefs: EXIT_FIELD_DEFS,
 });
 
+const ENEMY_PATROL_FIELD_DEFS: readonly LdtkFieldDef[] = [
+  makeFieldDef({ identifier: 'kind', uid: 42, type: 'F_String' }),
+  makeFieldDef({ identifier: 'patrolMinX', uid: 43, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'patrolMaxX', uid: 44, type: 'F_Int' }),
+];
+
+const CLOSURE_DRONE_FIELD_DEFS: readonly LdtkFieldDef[] = [
+  makeFieldDef({ identifier: 'patrolMinX', uid: 61, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'patrolMaxX', uid: 62, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'hoverAmp', uid: 63, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'fireIntervalFrames', uid: 64, type: 'F_Int' }),
+];
+
+const KILLER_PROP_FIELD_DEFS: readonly LdtkFieldDef[] = [
+  makeFieldDef({ identifier: 'style', uid: 67, type: 'F_String' }),
+];
+
+const POPUP_SPIKE_FIELD_DEFS: readonly LdtkFieldDef[] = [
+  makeFieldDef({ identifier: 'triggerPadX', uid: 69, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'triggerPadTop', uid: 70, type: 'F_Int' }),
+];
+
+const FLYING_SPIKE_FIELD_DEFS: readonly LdtkFieldDef[] = [
+  makeFieldDef({ identifier: 'dir', uid: 72, type: 'F_String' }),
+  makeFieldDef({ identifier: 'speed', uid: 73, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'triggerX', uid: 74, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'triggerY', uid: 75, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'triggerW', uid: 76, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'triggerH', uid: 77, type: 'F_Int' }),
+];
+
+const MIMIC_FIELD_DEFS: readonly LdtkFieldDef[] = [
+  makeFieldDef({ identifier: 'kind', uid: 79, type: 'F_String' }),
+  makeFieldDef({ identifier: 'minX', uid: 80, type: 'F_Int' }),
+  makeFieldDef({ identifier: 'maxX', uid: 81, type: 'F_Int' }),
+];
+
+const ENEMY_PATROL_ENTITY_DEF: LdtkEntityDef = makeEntityDef({
+  identifier: 'EnemyPatrol',
+  uid: 27,
+  width: TILE,
+  height: TILE,
+  color: '#E85D75',
+  tags: ['combat'],
+  fieldDefs: ENEMY_PATROL_FIELD_DEFS,
+});
+
+const CLOSURE_DRONE_ENTITY_DEF: LdtkEntityDef = makeEntityDef({
+  identifier: 'ClosureDrone',
+  uid: 60,
+  width: 26,
+  height: 18,
+  color: '#38BDF8',
+  tags: ['combat'],
+  fieldDefs: CLOSURE_DRONE_FIELD_DEFS,
+});
+
+const DROP_FLOOR_ENTITY_DEF: LdtkEntityDef = makeEntityDef({
+  identifier: 'DropFloor',
+  uid: 65,
+  width: 48,
+  height: TILE,
+  color: '#F59E0B',
+  tags: ['prank'],
+  resizableX: true,
+});
+
+const KILLER_PROP_ENTITY_DEF: LdtkEntityDef = makeEntityDef({
+  identifier: 'KillerProp',
+  uid: 66,
+  width: 24,
+  height: 20,
+  color: '#4ADE80',
+  tags: ['prank'],
+  fieldDefs: KILLER_PROP_FIELD_DEFS,
+});
+
+const POPUP_SPIKE_ENTITY_DEF: LdtkEntityDef = makeEntityDef({
+  identifier: 'PopupSpike',
+  uid: 68,
+  width: 32,
+  height: TILE,
+  color: '#FB7185',
+  tags: ['prank'],
+  resizableX: true,
+  fieldDefs: POPUP_SPIKE_FIELD_DEFS,
+});
+
+const FLYING_SPIKE_ENTITY_DEF: LdtkEntityDef = makeEntityDef({
+  identifier: 'FlyingSpike',
+  uid: 71,
+  width: TILE,
+  height: TILE,
+  color: '#EF4444',
+  tags: ['prank'],
+  fieldDefs: FLYING_SPIKE_FIELD_DEFS,
+});
+
+const MIMIC_ENTITY_DEF: LdtkEntityDef = makeEntityDef({
+  identifier: 'MimicCreature',
+  uid: 78,
+  width: 20,
+  height: 20,
+  color: '#FBBF24',
+  tags: ['combat', 'prank'],
+  fieldDefs: MIMIC_FIELD_DEFS,
+});
+
 const COMBAT_ENTITY_DEFS: readonly LdtkEntityDef[] = [
-  makeEntityDef({ identifier: 'EnemyPatrol', uid: 27, width: TILE, height: TILE, color: '#E85D75', tags: ['combat'] }),
+  ENEMY_PATROL_ENTITY_DEF,
   makeEntityDef({ identifier: 'Turret', uid: 28, width: TILE, height: TILE, color: '#E85D75', tags: ['combat'] }),
   makeEntityDef({ identifier: 'ArenaGate', uid: 29, width: TILE, height: TILE, color: '#E85D75', tags: ['combat'] }),
+  CLOSURE_DRONE_ENTITY_DEF,
+  DROP_FLOOR_ENTITY_DEF,
+  KILLER_PROP_ENTITY_DEF,
+  POPUP_SPIKE_ENTITY_DEF,
+  FLYING_SPIKE_ENTITY_DEF,
+  MIMIC_ENTITY_DEF,
 ];
 
 const ALL_ENTITY_DEFS: readonly LdtkEntityDef[] = [
@@ -893,6 +1022,139 @@ function serializeRoom(room: WorldRoom, rows: readonly string[]): LdtkLevel {
     makeFieldInstance(findFieldDef(LEVEL_FIELD_DEFS, 'enterStory'), room.enterStory ?? null),
   ];
 
+  const combatInstances: LdtkEntityInstance[] = [];
+  (room.enemies ?? []).forEach((enemy, index) => {
+    combatInstances.push(
+      makeEntityInstance({
+        def: ENEMY_PATROL_ENTITY_DEF,
+        x: enemy.x,
+        y: enemy.y,
+        width: TILE,
+        height: TILE,
+        fields: [
+          makeFieldInstance(findFieldDef(ENEMY_PATROL_FIELD_DEFS, 'kind'), enemy.kind),
+          makeFieldInstance(findFieldDef(ENEMY_PATROL_FIELD_DEFS, 'patrolMinX'), enemy.minX),
+          makeFieldInstance(findFieldDef(ENEMY_PATROL_FIELD_DEFS, 'patrolMaxX'), enemy.maxX),
+        ],
+        worldX,
+        worldY,
+        iidSeed: `combat:${room.id}:enemy:${index}`,
+      }),
+    );
+  });
+  (room.drones ?? []).forEach((drone, index) => {
+    combatInstances.push(
+      makeEntityInstance({
+        def: CLOSURE_DRONE_ENTITY_DEF,
+        x: drone.x,
+        y: drone.y,
+        width: 26,
+        height: 18,
+        fields: [
+          makeFieldInstance(findFieldDef(CLOSURE_DRONE_FIELD_DEFS, 'patrolMinX'), drone.minX),
+          makeFieldInstance(findFieldDef(CLOSURE_DRONE_FIELD_DEFS, 'patrolMaxX'), drone.maxX),
+          makeFieldInstance(findFieldDef(CLOSURE_DRONE_FIELD_DEFS, 'hoverAmp'), drone.hoverAmp ?? 10),
+          makeFieldInstance(findFieldDef(CLOSURE_DRONE_FIELD_DEFS, 'fireIntervalFrames'), drone.fireIntervalFrames ?? 95),
+        ],
+        worldX,
+        worldY,
+        iidSeed: `combat:${room.id}:drone:${index}`,
+      }),
+    );
+  });
+  (room.mimics ?? []).forEach((mimic, index) => {
+    const dim = mimic.kind === 'mimic_crate'
+      ? { w: 20, h: 20 }
+      : mimic.kind === 'runaway_sanity' ? { w: 16, h: 18 } : { w: 18, h: 32 };
+    combatInstances.push(
+      makeEntityInstance({
+        def: MIMIC_ENTITY_DEF,
+        x: mimic.x,
+        y: mimic.y,
+        width: dim.w,
+        height: dim.h,
+        fields: [
+          makeFieldInstance(findFieldDef(MIMIC_FIELD_DEFS, 'kind'), mimic.kind),
+          makeFieldInstance(findFieldDef(MIMIC_FIELD_DEFS, 'minX'), mimic.minX),
+          makeFieldInstance(findFieldDef(MIMIC_FIELD_DEFS, 'maxX'), mimic.maxX),
+        ],
+        worldX,
+        worldY,
+        iidSeed: `combat:${room.id}:mimic:${index}`,
+      }),
+    );
+  });
+  (room.pranks?.dropFloors ?? []).forEach((floor, index) => {
+    combatInstances.push(
+      makeEntityInstance({
+        def: DROP_FLOOR_ENTITY_DEF,
+        x: floor.x,
+        y: floor.y,
+        width: floor.width,
+        height: floor.height,
+        fields: [],
+        worldX,
+        worldY,
+        iidSeed: `combat:${room.id}:dropFloor:${index}`,
+      }),
+    );
+  });
+  (room.pranks?.killerProps ?? []).forEach((prop, index) => {
+    combatInstances.push(
+      makeEntityInstance({
+        def: KILLER_PROP_ENTITY_DEF,
+        x: prop.x,
+        y: prop.y,
+        width: prop.width,
+        height: prop.height,
+        fields: [makeFieldInstance(findFieldDef(KILLER_PROP_FIELD_DEFS, 'style'), prop.style)],
+        worldX,
+        worldY,
+        iidSeed: `combat:${room.id}:killerProp:${index}`,
+      }),
+    );
+  });
+  (room.pranks?.popupSpikes ?? []).forEach((spike, index) => {
+    combatInstances.push(
+      makeEntityInstance({
+        def: POPUP_SPIKE_ENTITY_DEF,
+        x: spike.x,
+        y: spike.y,
+        width: spike.width,
+        height: spike.height,
+        fields: [
+          makeFieldInstance(findFieldDef(POPUP_SPIKE_FIELD_DEFS, 'triggerPadX'), spike.triggerPadX ?? 14),
+          makeFieldInstance(findFieldDef(POPUP_SPIKE_FIELD_DEFS, 'triggerPadTop'), spike.triggerPadTop ?? 28),
+        ],
+        worldX,
+        worldY,
+        iidSeed: `combat:${room.id}:popupSpike:${index}`,
+      }),
+    );
+  });
+  (room.pranks?.flyingSpikes ?? []).forEach((spike, index) => {
+    combatInstances.push(
+      makeEntityInstance({
+        def: FLYING_SPIKE_ENTITY_DEF,
+        x: spike.x,
+        y: spike.y,
+        width: spike.width,
+        height: spike.height,
+        fields: [
+          makeFieldInstance(findFieldDef(FLYING_SPIKE_FIELD_DEFS, 'dir'), spike.dir),
+          makeFieldInstance(findFieldDef(FLYING_SPIKE_FIELD_DEFS, 'speed'), spike.speed ?? 340),
+          makeFieldInstance(findFieldDef(FLYING_SPIKE_FIELD_DEFS, 'triggerX'), spike.triggerRect.x),
+          makeFieldInstance(findFieldDef(FLYING_SPIKE_FIELD_DEFS, 'triggerY'), spike.triggerRect.y),
+          makeFieldInstance(findFieldDef(FLYING_SPIKE_FIELD_DEFS, 'triggerW'), spike.triggerRect.width),
+          makeFieldInstance(findFieldDef(FLYING_SPIKE_FIELD_DEFS, 'triggerH'), spike.triggerRect.height),
+        ],
+        worldX,
+        worldY,
+        iidSeed: `combat:${room.id}:flyingSpike:${index}`,
+      }),
+    );
+  });
+
   const layerInstances: LdtkLayerInstance[] = [
     makeLayerInstance({
       def: COMBAT_LAYER_DEF,
@@ -901,7 +1163,7 @@ function serializeRoom(room: WorldRoom, rows: readonly string[]): LdtkLevel {
       rows: GRID_ROWS,
       iidSeed: `layer:${room.id}:combat`,
       intGridCsv: [],
-      entityInstances: [],
+      entityInstances: combatInstances,
     }),
     makeLayerInstance({
       def: ENTITIES_LAYER_DEF,
@@ -1091,6 +1353,109 @@ function parseExit(entity: LdtkEntityInstance): RoomExit {
   };
 }
 
+const ENEMY_KINDS: readonly PatrolEnemyKind[] = ['slug', 'prank_slug', 'bomb_slug'];
+const MIMIC_KINDS: readonly MimicKind[] = ['mimic_crate', 'runaway_sanity', 'fake_checkpoint'];
+const KILLER_PROP_STYLES: readonly KillerPropStyle[] = ['safe_sign', 'lamp_bot'];
+const FLYING_SPIKE_DIRS: readonly FlyingSpikeDir[] = ['left', 'right', 'up'];
+
+function parseCombatLayer(roomId: RoomId, layer: LdtkLayerInstance): {
+  enemies: PatrolEnemySpawn[];
+  drones: DroneSpawn[];
+  mimics: MimicSpawn[];
+  pranks: PrankSpawns;
+} {
+  const enemies: PatrolEnemySpawn[] = [];
+  const drones: DroneSpawn[] = [];
+  const mimics: MimicSpawn[] = [];
+  const dropFloors: DropFloorDef[] = [];
+  const killerProps: KillerPropDef[] = [];
+  const popupSpikes: PopupSpikeDef[] = [];
+  const flyingSpikes: FlyingSpikeDef[] = [];
+
+  for (const entity of layer.entityInstances) {
+    const owner = `${roomId}:${entity.__identifier}(${entity.iid})`;
+    if (entity.__identifier === 'EnemyPatrol') {
+      const kind = requireString(entity.fieldInstances, owner, 'kind');
+      if (!ENEMY_KINDS.includes(kind as PatrolEnemyKind)) throw new Error(`${owner} kind 无效：${kind}`);
+      const minX = requireNumber(entity.fieldInstances, owner, 'patrolMinX');
+      const maxX = requireNumber(entity.fieldInstances, owner, 'patrolMaxX');
+      if (minX > maxX) throw new Error(`${owner} patrolMinX 不能大于 patrolMaxX`);
+      enemies.push({ id: `${roomId}_slug_${enemies.length + 1}`, kind: kind as PatrolEnemyKind, x: entity.px[0], y: entity.px[1], minX, maxX });
+      continue;
+    }
+    if (entity.__identifier === 'ClosureDrone') {
+      const minX = requireNumber(entity.fieldInstances, owner, 'patrolMinX');
+      const maxX = requireNumber(entity.fieldInstances, owner, 'patrolMaxX');
+      if (minX > maxX) throw new Error(`${owner} patrolMinX 不能大于 patrolMaxX`);
+      drones.push({
+        id: `${roomId}_drone_${drones.length + 1}`,
+        x: entity.px[0],
+        y: entity.px[1],
+        minX,
+        maxX,
+        hoverAmp: requireNumber(entity.fieldInstances, owner, 'hoverAmp'),
+        fireIntervalFrames: requireNumber(entity.fieldInstances, owner, 'fireIntervalFrames'),
+      });
+      continue;
+    }
+    if (entity.__identifier === 'MimicCreature') {
+      const kind = requireString(entity.fieldInstances, owner, 'kind');
+      if (!MIMIC_KINDS.includes(kind as MimicKind)) throw new Error(`${owner} kind 无效：${kind}`);
+      const minX = requireNumber(entity.fieldInstances, owner, 'minX');
+      const maxX = requireNumber(entity.fieldInstances, owner, 'maxX');
+      if (minX > maxX) throw new Error(`${owner} minX 不能大于 maxX`);
+      mimics.push({ id: `${roomId}_mimic_${mimics.length + 1}`, kind: kind as MimicKind, x: entity.px[0], y: entity.px[1], minX, maxX });
+      continue;
+    }
+    if (entity.__identifier === 'DropFloor') {
+      dropFloors.push({ id: `${roomId}_dfloor_${dropFloors.length + 1}`, x: entity.px[0], y: entity.px[1], width: entity.width, height: entity.height });
+      continue;
+    }
+    if (entity.__identifier === 'KillerProp') {
+      const style = requireString(entity.fieldInstances, owner, 'style');
+      if (!KILLER_PROP_STYLES.includes(style as KillerPropStyle)) throw new Error(`${owner} style 无效：${style}`);
+      killerProps.push({ id: `${roomId}_kprop_${killerProps.length + 1}`, x: entity.px[0], y: entity.px[1], width: entity.width, height: entity.height, style: style as KillerPropStyle });
+      continue;
+    }
+    if (entity.__identifier === 'PopupSpike') {
+      popupSpikes.push({
+        id: `${roomId}_pspike_${popupSpikes.length + 1}`,
+        x: entity.px[0],
+        y: entity.px[1],
+        width: entity.width,
+        height: entity.height,
+        triggerPadX: requireNumber(entity.fieldInstances, owner, 'triggerPadX'),
+        triggerPadTop: requireNumber(entity.fieldInstances, owner, 'triggerPadTop'),
+      });
+      continue;
+    }
+    if (entity.__identifier === 'FlyingSpike') {
+      const dir = requireString(entity.fieldInstances, owner, 'dir');
+      if (!FLYING_SPIKE_DIRS.includes(dir as FlyingSpikeDir)) throw new Error(`${owner} dir 无效：${dir}`);
+      flyingSpikes.push({
+        id: `${roomId}_fspike_${flyingSpikes.length + 1}`,
+        x: entity.px[0],
+        y: entity.px[1],
+        width: entity.width,
+        height: entity.height,
+        dir: dir as FlyingSpikeDir,
+        speed: requireNumber(entity.fieldInstances, owner, 'speed'),
+        triggerRect: {
+          x: requireNumber(entity.fieldInstances, owner, 'triggerX'),
+          y: requireNumber(entity.fieldInstances, owner, 'triggerY'),
+          width: requireNumber(entity.fieldInstances, owner, 'triggerW'),
+          height: requireNumber(entity.fieldInstances, owner, 'triggerH'),
+        },
+      });
+      continue;
+    }
+    if (entity.__identifier === 'Turret' || entity.__identifier === 'ArenaGate') continue;
+    throw new Error(`关卡 ${roomId} 存在未知战斗实体：${entity.__identifier}`);
+  }
+
+  return { enemies, drones, mimics, pranks: { dropFloors, killerProps, popupSpikes, flyingSpikes } };
+}
+
 function requireLevelString(level: LdtkLevel, identifier: string): string {
   return requireString(level.fieldInstances, `关卡 ${level.identifier}`, identifier);
 }
@@ -1172,6 +1537,13 @@ export function loadLdtkWorld(raw: string | LdtkProject): LoadedLdtkWorld {
     }
     const cleanEnterStory = typeof enterStory === 'string' && enterStory.trim().length > 0 ? enterStory : undefined;
 
+    const combatLayer = findLayer(level, 'Combat_Reserved');
+    const combat = parseCombatLayer(roomId, combatLayer);
+    const hasPranks = combat.pranks.dropFloors.length > 0
+      || combat.pranks.killerProps.length > 0
+      || combat.pranks.popupSpikes.length > 0
+      || combat.pranks.flyingSpikes.length > 0;
+
     const room: WorldRoom = {
       id: roomId,
       title: requireLevelString(level, 'title'),
@@ -1187,6 +1559,10 @@ export function loadLdtkWorld(raw: string | LdtkProject): LoadedLdtkWorld {
       level: parseRoom(rows),
       movingPlatforms,
       exits,
+      ...(combat.enemies.length > 0 ? { enemies: combat.enemies } : {}),
+      ...(combat.drones.length > 0 ? { drones: combat.drones } : {}),
+      ...(combat.mimics.length > 0 ? { mimics: combat.mimics } : {}),
+      ...(hasPranks ? { pranks: combat.pranks } : {}),
     };
 
     rooms[roomId] = room;

@@ -18,7 +18,8 @@ export type StoryTriggerKey =
   | 'drop_floor_prank' | 'killer_prop_prank' | 'popup_spike_prank' | 'flying_spike_prank'
   | 'bomb_slug_prank' | 'drone_deflect_prank'
   | 'mimic_crate_wake' | 'runaway_sanity_flee' | 'runaway_sanity_catch'
-  | 'fake_cp_trapped' | 'fake_cp_exposed';
+  | 'fake_cp_trapped' | 'fake_cp_exposed'
+  | 'chase_start' | 'chase_caught';
 
 const SPEAKERS: Readonly<Record<StorySpeaker, Readonly<{ name: string; code: string }>>> = {
   elysium: { name: '极境', code: 'ELYSIUM' },
@@ -138,6 +139,13 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
   ],
   fake_cp_exposed: [
     line('fake-cp-2', 'closure', '啧，竟然先挥爪试探？防伪装意识很强嘛！', 2400),
+  ],
+  chase_start: [
+    line('chase-start-1', 'doctor', '快跑！凯尔希提着体检表追上来了！', 2400),
+    line('chase-start-2', 'kaltsit', 'M3，博士，你们俩今天谁也别想溜。', 2500),
+  ],
+  chase_caught: [
+    line('chase-caught-1', 'kaltsit', '抓到了。回到逃脱通道起点重跑。', 2200),
   ],
 };
 
