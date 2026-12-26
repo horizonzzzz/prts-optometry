@@ -1572,6 +1572,12 @@
     text-align: center;
   }
   .m3-rotate p { margin: 0; font-size: 20px; font-weight: 700; color: var(--m3-white); }
+  .m3-rotate__btn {
+    margin-top: 6px;
+    min-height: 44px;
+    padding: 10px 26px;
+    font-size: 14px;
+  }
   .m3-rotate__phone {
     position: relative;
     display: block;

@@ -1,7 +1,15 @@
 import { Link } from 'react-router-dom';
+import { enterLandscapeFullscreen, isCoarseTouchDevice } from '../m3/ui/mobileFullscreen';
 import '../styles/terminal.scss';
 
 export default function IndexPage() {
+  function handleEnterM3() {
+    // 须在点击手势同步栈内对根元素触发全屏，路由切换至懒加载的 M3 页面后全屏与横屏锁定才能延续
+    if (isCoarseTouchDevice()) {
+      void enterLandscapeFullscreen();
+    }
+  }
+
   return (
     <main className="terminal-page">
       <div className="terminal-shell">
@@ -21,7 +29,7 @@ export default function IndexPage() {
             <span className="terminal-module__copy"><small>OPTICAL DIAGNOSTICS</small><strong>光学诊断终端</strong><span>校准、观测，等待另一端的回应。</span></span>
             <span className="terminal-module__state">{import.meta.env.VITE_NEED_HIDE === 'true' ? 'LOCKED' : 'ACTIVE'} <b aria-hidden="true">↗</b></span>
           </Link>
-          <Link className="terminal-module terminal-module--m3" to="/m3">
+          <Link className="terminal-module terminal-module--m3" to="/m3" onClick={handleEnterM3}>
             <span className="terminal-module__number">01</span>
             <span className="terminal-module__copy"><small>RHODES DECK // METROIDVANIA</small><strong>代管责任 · M3</strong><span>半像素横版潜行 · 罗德岛甲板与极境/棘刺联动</span></span>
             <span className="terminal-module__state">ACTIVE <b aria-hidden="true">↗</b></span>

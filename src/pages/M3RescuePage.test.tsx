@@ -9,6 +9,8 @@ import { buyShopItem } from '../m3/core/shop';
 import type { GameInput } from '../m3/core/input';
 import type { StoryLine } from '../m3/core/story';
 import { computeJoystickState } from '../m3/ui/M3TouchJoystick';
+import { enterLandscapeFullscreen } from '../m3/ui/mobileFullscreen';
+import IndexPage from './IndexPage';
 import M3RescuePage, { getClearRating } from './M3RescuePage';
 
 vi.mock('../m3/createM3Scene', () => ({ createM3Scene: vi.fn() }));
@@ -425,4 +427,88 @@ it('hides on-screen touch controls on desktop fine-pointer devices until touch i
   expect(container.querySelector('.m3-controls--move')).not.toBeNull();
   expect(container.querySelector('.m3-controls--jump')).not.toBeNull();
   expect(container.querySelector('.m3-joystick--vine')).not.toBeNull();
+});
+
+it('auto-requests landscape fullscreen from IndexPage on coarse touch devices and degrades silently on iOS', async () => {
+  const docEl = document.documentElement;
+  const origReq = docEl.requestFullscreen;
+  const origOrientation = screen.orientation;
+  const origExit = document.exitFullscreen;
+  const origFsEl = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+
+  const requestFullscreen = vi.fn().mockResolvedValue(undefined);
+  const lock = vi.fn().mockResolvedValue(undefined);
+  const unlock = vi.fn();
+  const exitFullscreen = vi.fn().mockResolvedValue(undefined);
+
+  try {
+    Object.defineProperty(docEl, 'requestFullscreen', { configurable: true, value: requestFullscreen });
+    Object.defineProperty(screen, 'orientation', { configurable: true, value: { lock, unlock } });
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exitFullscreen });
+
+    // 1. 手机触屏（Android 能力完整）：从 IndexPage 点击 M3 入口自动触发全屏 + 锁横屏
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => root!.render(<MemoryRouter><IndexPage /></MemoryRouter>));
+    const m3Link = container.querySelector<HTMLAnchorElement>('.terminal-module--m3')!;
+    await act(async () => { m3Link.click(); });
+    expect(requestFullscreen).toHaveBeenCalledOnce();
+    expect(lock).toHaveBeenCalledWith('landscape');
+
+    // 2. PC 端点击不触发自动全屏
+    requestFullscreen.mockClear();
+    lock.mockClear();
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(hover: hover) and (pointer: fine)',
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    });
+    await act(async () => { m3Link.click(); });
+    expect(requestFullscreen).not.toHaveBeenCalled();
+    expect(lock).not.toHaveBeenCalled();
+
+    // 3. iOS 不支持全屏与锁屏方向：静默降级且不展示一键全屏横屏按钮
+    Object.defineProperty(docEl, 'requestFullscreen', { configurable: true, value: undefined });
+    Object.defineProperty(screen, 'orientation', { configurable: true, value: undefined });
+    const res = await enterLandscapeFullscreen();
+    expect(res).toEqual({ fullscreen: false, locked: false });
+
+    const scene: M3Scene = { retry: vi.fn(), destroy: vi.fn() };
+    vi.mocked(createM3Scene).mockImplementation(async (_host, _controls, onStatus) => {
+      onStatus(snap());
+      return scene;
+    });
+    await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+    expect(container.querySelector('.m3-rotate__btn')).toBeNull();
+
+    // 4. 支持全屏的 Android 设备在竖屏遮罩提供一键全屏横屏按钮，卸载离开时自动解锁并退出全屏
+    Object.defineProperty(docEl, 'requestFullscreen', { configurable: true, value: requestFullscreen });
+    Object.defineProperty(screen, 'orientation', { configurable: true, value: { lock, unlock } });
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: docEl });
+    await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+    expect(container.querySelector('.m3-rotate__btn')).not.toBeNull();
+
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(unlock).toHaveBeenCalledOnce();
+    expect(exitFullscreen).toHaveBeenCalledOnce();
+  } finally {
+    Object.defineProperty(docEl, 'requestFullscreen', { configurable: true, value: origReq });
+    Object.defineProperty(screen, 'orientation', { configurable: true, value: origOrientation });
+    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: origExit });
+    if (origFsEl) Object.defineProperty(document, 'fullscreenElement', origFsEl);
+    else delete (document as { fullscreenElement?: Element | null }).fullscreenElement;
+  }
 });

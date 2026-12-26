@@ -7,6 +7,13 @@ import { ABILITY_UNLOCKS, type StoryLine } from '../m3/core/story';
 import { M3Minimap } from '../m3/ui/M3Minimap';
 import { M3ShopModal } from '../m3/ui/M3ShopModal';
 import { M3TouchJoystick } from '../m3/ui/M3TouchJoystick';
+import {
+  canRequestFullscreen,
+  enterLandscapeFullscreen,
+  exitLandscapeFullscreen,
+  isCoarseTouchDevice,
+  isDocumentFullscreen,
+} from '../m3/ui/mobileFullscreen';
 import { GYM_ZONES } from '../m3/world/gymWarehouse';
 import { NORMAL_ROOM_COUNT, WORLD_ROOMS } from '../m3/world/worldMap';
 import itemDeviceIcon from '../../assets/m3/item-device.png?inline';
@@ -94,15 +101,32 @@ export default function M3RescuePage() {
   async function toggleFullscreen() {
     input.current.clear();
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else if (playArea.current?.requestFullscreen) await playArea.current.requestFullscreen();
-      else { setDisplayNotice('当前浏览器不支持全屏，可横屏继续游玩。'); return; }
+      if (isDocumentFullscreen()) {
+        await exitLandscapeFullscreen();
+      } else if (isCoarseTouchDevice()) {
+        const res = await enterLandscapeFullscreen();
+        if (!res.fullscreen) {
+          setDisplayNotice(canRequestFullscreen() ? '未能进入全屏，可横屏继续游玩。' : '当前浏览器不支持全屏，可横屏继续游玩。');
+          return;
+        }
+      } else if (playArea.current?.requestFullscreen) {
+        await playArea.current.requestFullscreen();
+      } else {
+        setDisplayNotice('当前浏览器不支持全屏，可横屏继续游玩。');
+        return;
+      }
       setDisplayNotice('');
     } catch {
       setDisplayNotice('未能进入全屏，可横屏继续游玩。');
     } finally {
       playArea.current?.focus({ preventScroll: true });
     }
+  }
+
+  async function requestMobileLandscape() {
+    input.current.clear();
+    await enterLandscapeFullscreen();
+    playArea.current?.focus({ preventScroll: true });
   }
 
   function toggleMap() {
@@ -199,6 +223,13 @@ export default function M3RescuePage() {
       scene.current = null;
     };
   }, [gymMode]);
+
+  // 离开 M3 路由返回总菜单时，解除移动端横屏锁定并退出全屏
+  useEffect(() => () => {
+    if (isCoarseTouchDevice() || isDocumentFullscreen()) {
+      void exitLandscapeFullscreen();
+    }
+  }, []);
 
   useEffect(() => {
     if (run && run.status !== 'playing') {
@@ -692,6 +723,11 @@ export default function M3RescuePage() {
               <span className="m3-rotate__phone" aria-hidden="true" />
               <p>请将手机横屏游玩</p>
               <span className="m3-eyebrow">小猫需要多一点助跑空间</span>
+              {canRequestFullscreen() && (
+                <button type="button" className="m3-action m3-rotate__btn" onClick={requestMobileLandscape}>
+                  一键全屏横屏
+                </button>
+              )}
             </div>
           </div>
         </section>
