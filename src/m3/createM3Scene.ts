@@ -1,13 +1,18 @@
 import Phaser from 'phaser';
 import bgCargoUrl from '../../assets/m3/bg-rhodes-cargo.png';
+import bgCommandUrl from '../../assets/m3/bg-rhodes-command.png';
 import bgFarUrl from '../../assets/m3/bg-rhodes-far.png';
 import bgGreenhouseUrl from '../../assets/m3/bg-rhodes-greenhouse.png';
+import bgInfirmaryUrl from '../../assets/m3/bg-rhodes-infirmary.png';
 import bgInteriorUrl from '../../assets/m3/bg-rhodes-interior.png';
 import bgMidUrl from '../../assets/m3/bg-rhodes-mid.png';
+import bgPipewayUrl from '../../assets/m3/bg-rhodes-pipeway.png';
+import bgPrtsCoreUrl from '../../assets/m3/bg-prts-core.png';
 import bgSunFarUrl from '../../assets/m3/bg-rhodes-sun-far.png';
 import bgTrainingUrl from '../../assets/m3/bg-rhodes-training.png';
 import bgWorkshopUrl from '../../assets/m3/bg-rhodes-workshop.png';
 import itemDeviceUrl from '../../assets/m3/item-device.png';
+import itemLmdUrl from '../../assets/m3/item-lmd.png';
 import itemOriginiteUrl from '../../assets/m3/item-originite.png';
 import itemSanityUrl from '../../assets/m3/item-sanity.png';
 import catSheetUrl from '../../assets/m3/m3-cat-sheet.png';
@@ -20,6 +25,7 @@ import { createMovement, decideMovement } from './core/movement';
 import {
   activateRoomCheckpoint,
   applyDamage,
+  collectLmdById,
   collectOriginiteById,
   createRun,
   enterRoom,
@@ -27,6 +33,7 @@ import {
   grantShield,
   healOrShield,
   markFakeGoalHit,
+  markPrtsCoreDiscovered,
   markThornsMet,
   retryRun,
   unlockClosureGear,
@@ -34,6 +41,7 @@ import {
   type Run,
 } from './core/progress';
 import { RULES } from './core/rules';
+import { buyShopItem, type ShopItemId, type ShopPurchaseResult } from './core/shop';
 import {
   createStoryFeed,
   getActiveStoryLine,
@@ -44,22 +52,28 @@ import {
 } from './core/story';
 import {
   BG_CARGO_KEY,
+  BG_COMMAND_KEY,
   BG_FAR_KEY,
   BG_GREENHOUSE_KEY,
+  BG_INFIRMARY_KEY,
   BG_INTERIOR_KEY,
   BG_MID_KEY,
+  BG_PIPEWAY_KEY,
+  BG_PRTS_CORE_KEY,
   BG_SUN_FAR_KEY,
   BG_TRAINING_KEY,
   BG_WORKSHOP_KEY,
   CAT_SHEET_KEY,
   drawScene,
   ITEM_DEVICE_KEY,
+  ITEM_LMD_KEY,
   ITEM_ORIGINITE_KEY,
   ITEM_SANITY_KEY,
   NPC_EXTRA_SHEET_KEY,
   NPC_SHEET_KEY,
   type SceneVisuals,
 } from './render/drawScene';
+import { playPriestessSting } from './render/prtsHorrorAudio';
 import { THEME } from './render/theme';
 import { overlaps } from './world/level';
 import {
@@ -67,6 +81,7 @@ import {
   INITIAL_ROOM_ID,
   TOTAL_ORIGINITE_COUNT,
   WORLD_ROOM_LIST,
+  type MovingPlatformDef,
   type RoomId,
   type RoomTheme,
   type WorldRoom,
@@ -77,6 +92,9 @@ export type M3SceneSnapshot = Readonly<{
   activeStory?: StoryLine;
   dashReady?: boolean;
   windActive?: boolean;
+  nearClosure?: boolean;
+  nearVine?: boolean;
+  prtsScareAt?: number;
   playerNorm?: Readonly<{ x: number; y: number }>;
 }>;
 
@@ -84,6 +102,7 @@ export type M3Scene = {
   retry(): void;
   restartFull?(): void;
   setPaused?(paused: boolean): void;
+  buyItem?(itemId: ShopItemId): ShopPurchaseResult;
   destroy(): void;
 };
 
@@ -92,6 +111,7 @@ const FALLING_WARN_MS = 210;
 const FALLING_SPEED_PX_S = 320;
 const KNOCKBACK_MS = 180;
 const TRANSITION_LOCK_MS = 240;
+const SPRING_COOLDOWN_MS = 180;
 const WIND_CYCLE_MS = 6500;
 const WIND_ACTIVE_START_MS = 3800;
 
@@ -118,6 +138,15 @@ type FallingTrapRuntime = {
   timerMs: number;
 };
 
+type MovingPlatformRuntime = {
+  index: number;
+  def: MovingPlatformDef;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+};
+
 type RoomInitData = Readonly<{
   roomId?: RoomId;
   spawnX?: number;
@@ -125,7 +154,7 @@ type RoomInitData = Readonly<{
   facing?: 1 | -1;
 }>;
 
-// 为全图检查点分配稳定全局序号（0..2），供 HUD 与小地图显示 CP-01 ~ CP-03
+// 为全图检查点分配稳定全局序号（0..3），供 HUD 与小地图显示 CP-01 ~ CP-04
 const GLOBAL_CHECKPOINT_INDEX = new Map<string, number>();
 {
   let seq = 0;
@@ -139,7 +168,9 @@ const GLOBAL_CHECKPOINT_INDEX = new Map<string, number>();
 
 function themeToZoneIndex(theme: RoomTheme): 0 | 1 | 2 {
   if (theme === 'sunlit') return 2;
-  if (theme === 'workshop' || theme === 'greenhouse' || theme === 'training') return 1;
+  if (theme === 'workshop' || theme === 'greenhouse' || theme === 'training' || theme === 'pipeway' || theme === 'command') {
+    return 1;
+  }
   return 0;
 }
 
@@ -167,6 +198,7 @@ export function createM3Scene(
     let run: Run = createRun(TOTAL_ORIGINITE_COUNT);
     let storyFeed: StoryFeed = createStoryFeed();
     let elapsedMs = 0;
+    let prtsScareAt: number | undefined;
     const collectedSanity = new Set<string>();
     const collectedShield = new Set<string>();
     const activatedCheckpoints = new Set<string>();
@@ -180,6 +212,8 @@ export function createM3Scene(
       private decoyRuntimes: DecoyRuntime[] = [];
       private invisibleRuntimes: InvisibleRuntime[] = [];
       private fallingRuntimes: FallingTrapRuntime[] = [];
+      private movingRuntimes: MovingPlatformRuntime[] = [];
+      private springCooldowns: number[] = [];
       private movement = createMovement();
       private animState: CatAnimState = createCatAnimState();
       private invulnTimerMs = 0;
@@ -189,10 +223,16 @@ export function createM3Scene(
       private transitionLockMs = 0;
       private transitioning = false;
       private wasGrounded = false;
+      private groundedOnMoving = false;
+      private nearClosure = false;
+      private nearVine = false;
       private lastEmittedRun?: Run;
       private lastEmittedStoryId?: string;
       private lastEmittedDashReady?: boolean;
       private lastEmittedWindActive?: boolean;
+      private lastEmittedNearClosure?: boolean;
+      private lastEmittedNearVine?: boolean;
+      private lastEmittedScareAt?: number;
       private lastEmittedNormX = -1;
       private lastEmittedNormY = -1;
       private loop = createFixedLoop(() => this.fixedStep());
@@ -207,6 +247,7 @@ export function createM3Scene(
         if (!this.textures.exists(NPC_EXTRA_SHEET_KEY)) {
           this.load.spritesheet(NPC_EXTRA_SHEET_KEY, npcsExtraSheetUrl, { frameWidth: 64, frameHeight: 64 });
         }
+        if (!this.textures.exists(BG_INFIRMARY_KEY)) this.load.image(BG_INFIRMARY_KEY, bgInfirmaryUrl);
         if (!this.textures.exists(BG_INTERIOR_KEY)) this.load.image(BG_INTERIOR_KEY, bgInteriorUrl);
         if (!this.textures.exists(BG_FAR_KEY)) this.load.image(BG_FAR_KEY, bgFarUrl);
         if (!this.textures.exists(BG_MID_KEY)) this.load.image(BG_MID_KEY, bgMidUrl);
@@ -215,9 +256,13 @@ export function createM3Scene(
         if (!this.textures.exists(BG_TRAINING_KEY)) this.load.image(BG_TRAINING_KEY, bgTrainingUrl);
         if (!this.textures.exists(BG_WORKSHOP_KEY)) this.load.image(BG_WORKSHOP_KEY, bgWorkshopUrl);
         if (!this.textures.exists(BG_CARGO_KEY)) this.load.image(BG_CARGO_KEY, bgCargoUrl);
+        if (!this.textures.exists(BG_PIPEWAY_KEY)) this.load.image(BG_PIPEWAY_KEY, bgPipewayUrl);
+        if (!this.textures.exists(BG_COMMAND_KEY)) this.load.image(BG_COMMAND_KEY, bgCommandUrl);
+        if (!this.textures.exists(BG_PRTS_CORE_KEY)) this.load.image(BG_PRTS_CORE_KEY, bgPrtsCoreUrl);
         if (!this.textures.exists(ITEM_SANITY_KEY)) this.load.image(ITEM_SANITY_KEY, itemSanityUrl);
         if (!this.textures.exists(ITEM_DEVICE_KEY)) this.load.image(ITEM_DEVICE_KEY, itemDeviceUrl);
         if (!this.textures.exists(ITEM_ORIGINITE_KEY)) this.load.image(ITEM_ORIGINITE_KEY, itemOriginiteUrl);
+        if (!this.textures.exists(ITEM_LMD_KEY)) this.load.image(ITEM_LMD_KEY, itemLmdUrl);
       }
 
       create(data?: RoomInitData) {
@@ -243,6 +288,10 @@ export function createM3Scene(
           this.transitionLockMs = TRANSITION_LOCK_MS;
           this.transitioning = false;
           this.wasGrounded = false;
+          this.groundedOnMoving = false;
+          this.nearClosure = false;
+          this.nearVine = false;
+          this.springCooldowns = level.springs.map(() => 0);
           this.loop.reset();
 
           const world = this.physics.world;
@@ -254,6 +303,15 @@ export function createM3Scene(
           });
 
           this.visuals = drawScene(this, this.room, reducedMotion, cpCodes);
+
+          this.movingRuntimes = this.room.movingPlatforms.map((def, index) => ({
+            index,
+            def,
+            x: def.x,
+            y: def.y,
+            prevX: def.x,
+            prevY: def.y,
+          }));
 
           this.player = this.add.rectangle(spawnX, spawnY, RULES.bodyWidth, RULES.bodyHeight, 0, 0).setOrigin(0);
           this.physics.add.existing(this.player);
@@ -314,7 +372,7 @@ export function createM3Scene(
           this.physics.add.collider(this.player, solids);
           this.physics.add.collider(this.player, platforms, undefined, (_player, platform) => {
             const surface = (platform as Phaser.GameObjects.Rectangle).body as Phaser.Physics.Arcade.StaticBody;
-            return this.body.velocity.y >= 0 && this.body.prev.y + this.body.height <= surface.top + 1;
+            return !this.movement.climbing && this.body.velocity.y >= 0 && this.body.prev.y + this.body.height <= surface.top + 1;
           });
           this.physics.add.collider(
             this.player,
@@ -331,7 +389,7 @@ export function createM3Scene(
             (_player, decoyObj) => {
               const idx = (decoyObj as Phaser.GameObjects.Rectangle).getData('decoyIndex') as number;
               const runtime = this.decoyRuntimes[idx];
-              if (!runtime || runtime.state === 'broken') return false;
+              if (!runtime || runtime.state === 'broken' || this.movement.climbing) return false;
               const surface = runtime.body;
               return this.body.velocity.y >= 0 && this.body.prev.y + this.body.height <= surface.top + 1;
             },
@@ -399,15 +457,21 @@ export function createM3Scene(
           level.originitePickups.forEach((_, idx) => {
             if (run.collectedOriginiteIds.includes(`${roomId}:${idx}`)) roomOriginite.add(idx);
           });
+          const roomLmd = new Set<number>();
+          level.lmdPickups.forEach((_, idx) => {
+            if (run.collectedLmdIds.includes(`${roomId}:${idx}`)) roomLmd.add(idx);
+          });
           this.visuals.syncPersistentState({
             hasDoubleJump: run.hasDoubleJump,
             metClosure: run.metClosure,
             metThorns: run.metThorns,
             hitFakeGoal: run.hitFakeGoal,
+            discoveredPrtsCore: run.discoveredPrtsCore,
             activatedCheckpoints: roomActivatedCps,
             collectedSanity: roomSanity,
             collectedShield: roomShield,
             collectedOriginite: roomOriginite,
+            collectedLmd: roomLmd,
           });
 
           host.querySelector('canvas')?.setAttribute('aria-hidden', 'true');
@@ -434,6 +498,14 @@ export function createM3Scene(
                   input.clear();
                   activeSceneRef?.clearClock();
                 }
+              },
+              buyItem: (itemId: ShopItemId) => {
+                const res = buyShopItem(run, itemId);
+                if (res.bought) {
+                  run = res.run;
+                  activeSceneRef?.emitSnapshot(true);
+                }
+                return res;
               },
               destroy: () => {
                 disposed = true;
@@ -479,7 +551,7 @@ export function createM3Scene(
         };
       }
 
-      private emitSnapshot(force = false) {
+      emitSnapshot(force = false) {
         const activeStory = getActiveStoryLine(storyFeed, elapsedMs);
         const dashReady = this.isDashReady();
         const windActive = this.isWindActive();
@@ -493,14 +565,29 @@ export function createM3Scene(
           && activeStory?.id === this.lastEmittedStoryId
           && dashReady === this.lastEmittedDashReady
           && windActive === this.lastEmittedWindActive
+          && this.nearClosure === this.lastEmittedNearClosure
+          && this.nearVine === this.lastEmittedNearVine
+          && prtsScareAt === this.lastEmittedScareAt
         ) return;
         this.lastEmittedRun = run;
         this.lastEmittedStoryId = activeStory?.id;
         this.lastEmittedDashReady = dashReady;
         this.lastEmittedWindActive = windActive;
+        this.lastEmittedNearClosure = this.nearClosure;
+        this.lastEmittedNearVine = this.nearVine;
+        this.lastEmittedScareAt = prtsScareAt;
         this.lastEmittedNormX = playerNorm.x;
         this.lastEmittedNormY = playerNorm.y;
-        onStatus({ run, activeStory, dashReady, windActive, playerNorm });
+        onStatus({
+          run,
+          activeStory,
+          dashReady,
+          windActive,
+          nearClosure: this.nearClosure,
+          nearVine: this.nearVine,
+          prtsScareAt,
+          playerNorm,
+        });
       }
 
       private transitionToRoom(targetRoom: RoomId, targetSpawn: Readonly<{ x: number; y: number }>) {
@@ -523,6 +610,19 @@ export function createM3Scene(
           if (!disposed) this.scene.restart(nextData);
         });
         this.cameras.main.fadeOut(110, 9, 14, 20);
+      }
+
+      private stepMovingPlatforms() {
+        const t = elapsedMs * 0.001;
+        for (const mp of this.movingRuntimes) {
+          mp.prevX = mp.x;
+          mp.prevY = mp.y;
+          const offset = Math.sin(t * mp.def.speed + (mp.def.phase ?? 0)) * mp.def.range;
+          mp.x = mp.def.axis === 'x' ? mp.def.x + offset : mp.def.x;
+          mp.y = mp.def.axis === 'y' ? mp.def.y + offset : mp.def.y;
+          const visual = this.visuals.movingPlatforms[mp.index];
+          visual?.container.setPosition(Math.round(mp.x), Math.round(mp.y));
+        }
       }
 
       private stepDecoys(dtMs: number) {
@@ -596,6 +696,7 @@ export function createM3Scene(
         const pushDir = px < sourceX ? -1 : 1;
         this.knockbackVx = pushDir * RULES.knockbackVx * 60;
         this.movement.dashTimer = 0;
+        this.movement.climbing = false;
         this.body.setAllowGravity(true);
         this.body.setVelocity(this.knockbackVx, RULES.knockbackVy * 60);
         this.emitSnapshot(true);
@@ -606,14 +707,35 @@ export function createM3Scene(
         const level = this.room.level;
         const roomId = this.room.id;
         const prevAirJumpUsed = this.movement.airJumpUsed;
-        const groundedBefore = this.body.blocked.down || this.body.touching.down;
+        const groundedBefore = this.body.blocked.down || this.body.touching.down || this.groundedOnMoving;
         const windActive = this.isWindActive();
-        const windVx = windActive ? -RULES.windForce * 60 : 0;
+        const windFactor = run.hasWindBoots ? 0.5 : 1;
+        const windVx = windActive ? -RULES.windForce * 60 * windFactor : 0;
 
         this.invulnTimerMs = Math.max(0, this.invulnTimerMs - RULES.stepMs);
         this.knockbackTimerMs = Math.max(0, this.knockbackTimerMs - RULES.stepMs);
         this.dashFxCooldownMs = Math.max(0, this.dashFxCooldownMs - RULES.stepMs);
         this.transitionLockMs = Math.max(0, this.transitionLockMs - RULES.stepMs);
+        for (let i = 0; i < this.springCooldowns.length; i += 1) {
+          this.springCooldowns[i] = Math.max(0, this.springCooldowns[i] - RULES.stepMs);
+        }
+
+        const preRect = { x: this.body.x, y: this.body.y, width: this.body.width, height: this.body.height };
+        const onVine = level.vines.some((v) => overlaps(preRect, v));
+        const inUpdraft = level.updrafts.some((u) => overlaps(preRect, u));
+        this.nearVine = onVine;
+
+        // 工业输送带水平推力（穿着磁力猫爪靴时阻力减半）
+        let conveyorVx = 0;
+        if (groundedBefore) {
+          const feetRect = { x: this.body.x + 2, y: this.body.y + this.body.height - 8, width: this.body.width - 4, height: 10 };
+          const convMult = run.hasWindBoots ? 0.5 : 1;
+          if (level.conveyorsRight.some((c) => overlaps(feetRect, c))) {
+            conveyorVx = RULES.conveyorSpeed * 60 * convMult;
+          } else if (level.conveyorsLeft.some((c) => overlaps(feetRect, c))) {
+            conveyorVx = -RULES.conveyorSpeed * 60 * convMult;
+          }
+        }
 
         const decision = decideMovement(
           this.movement,
@@ -625,6 +747,10 @@ export function createM3Scene(
             hasDash: run.hasDash,
             windVx,
             dashCooldownFrames: run.metThorns ? RULES.destrezaDashCooldownFrames : RULES.dashCooldownFrames,
+            onVine,
+            inUpdraft,
+            conveyorVx,
+            speedMultiplier: run.hasWindBoots ? RULES.bootsSpeedMultiplier : 1,
           },
         );
         this.movement = decision.state;
@@ -649,21 +775,47 @@ export function createM3Scene(
             );
             this.dashFxCooldownMs = 45;
           }
+        } else if (decision.climbing) {
+          this.body.setAllowGravity(false);
+          this.body.setVelocity(decision.vx, decision.vy);
         } else {
           this.body.setAllowGravity(true);
           const vx = this.knockbackTimerMs > 0 ? this.knockbackVx : decision.vx;
           this.body.setVelocity(vx, decision.vy);
         }
 
+        // 先推进移动吊台并记录单步位移
+        this.stepMovingPlatforms();
+        const prevFeetY = this.body.y + this.body.height;
+
         this.physics.world.update(0, RULES.stepMs);
         this.physics.world.postUpdate();
+
+        // 轨道移动吊台单向站立与同步托举
+        this.groundedOnMoving = false;
+        if (!decision.climbing && !decision.dashing && this.body.velocity.y >= 0) {
+          const curFeetY = this.body.y + this.body.height;
+          for (const mp of this.movingRuntimes) {
+            const horizOverlap = this.body.x + this.body.width > mp.x + 2 && this.body.x < mp.x + mp.def.width - 2;
+            const crossedTop = prevFeetY <= mp.prevY + 5 && curFeetY >= mp.y - 2 && curFeetY <= mp.y + 14;
+            if (horizOverlap && crossedTop) {
+              const dx = mp.x - mp.prevX;
+              const nextX = Math.max(0, Math.min(level.width - this.body.width, this.body.x + dx));
+              this.player.setPosition(nextX, mp.y - this.body.height);
+              this.body.position.set(nextX, mp.y - this.body.height);
+              this.body.setVelocityY(0);
+              this.groundedOnMoving = true;
+              break;
+            }
+          }
+        }
 
         if (this.body.blocked.up) {
           this.movement.cut = true;
           this.movement.hold = RULES.holdFrames;
         }
 
-        const groundedAfter = this.body.blocked.down || this.body.touching.down;
+        const groundedAfter = this.body.blocked.down || this.body.touching.down || this.groundedOnMoving;
         const justLanded = !this.wasGrounded && groundedAfter;
         if (justLanded) {
           this.visuals.spawnLandDust(this.body.x + RULES.bodyWidth / 2, this.body.y + RULES.bodyHeight);
@@ -674,7 +826,27 @@ export function createM3Scene(
 
         const rect = { x: this.body.x, y: this.body.y, width: this.body.width, height: this.body.height };
         const centerX = rect.x + rect.width / 2;
+        const centerY = rect.y + rect.height / 2;
         this.stepFallingTraps(RULES.stepMs, centerX, rect.y);
+        this.visuals.updateSecretWallProximity(centerX, centerY);
+
+        // 气压弹力跳板（P）：高弹跃并重置空中二段跳与冲刺
+        level.springs.forEach((sp, idx) => {
+          if (this.springCooldowns[idx] > 0) return;
+          const spZone = { x: sp.x - 2, y: sp.y + 2, width: sp.width + 4, height: sp.height };
+          if (overlaps(rect, spZone) && this.body.velocity.y >= -60) {
+            this.springCooldowns[idx] = SPRING_COOLDOWN_MS;
+            this.movement.airJumpUsed = false;
+            this.movement.airDashUsed = false;
+            this.movement.climbing = false;
+            this.movement.dashTimer = 0;
+            this.movement.hold = RULES.holdFrames;
+            this.movement.cut = true;
+            this.body.setAllowGravity(true);
+            this.body.setVelocityY(-RULES.springJump * 60);
+            this.visuals.triggerSpringFx(idx);
+          }
+        });
 
         // 优先检测门洞出口（确保底部竖井通道先于深渊坠落触发！）
         if (this.transitionLockMs <= 0) {
@@ -685,7 +857,7 @@ export function createM3Scene(
           }
         }
 
-        // PRTS 检查点激活（支持任意顺序切换最新复活锚点房间）
+        // PRTS 检查点激活
         level.checkpoints.forEach((cp, idx) => {
           const cpKey = `${roomId}:${idx}`;
           const globalIdx = GLOBAL_CHECKPOINT_INDEX.get(cpKey) ?? idx;
@@ -733,7 +905,7 @@ export function createM3Scene(
           }
         });
 
-        // 道具拾取：至纯源石（跨房唯一 ID 持久化）
+        // 道具拾取：至纯源石
         level.originitePickups.forEach((item, idx) => {
           const key = `${roomId}:${idx}`;
           if (run.collectedOriginiteIds.includes(key)) return;
@@ -742,6 +914,17 @@ export function createM3Scene(
             run = collectOriginiteById(run, key);
             this.visuals.collectPickupVisual('originite', idx);
             this.triggerNarrative('originite_pickup');
+          }
+        });
+
+        // 道具拾取：龙门币补给（$）
+        level.lmdPickups.forEach((item, idx) => {
+          const key = `${roomId}:${idx}`;
+          if (run.collectedLmdIds.includes(key)) return;
+          const zone = { x: item.x - 4, y: item.y - 8, width: item.width + 8, height: item.height + 10 };
+          if (overlaps(rect, zone)) {
+            run = collectLmdById(run, key);
+            this.visuals.collectPickupVisual('lmd', idx);
           }
         });
 
@@ -762,7 +945,7 @@ export function createM3Scene(
           }
         }
 
-        // 棘刺互动
+        // 棘刺互动：至高之术（HP上限+1、满血、护盾+1、疾速冲刺）
         if (level.thorns) {
           const thornsZone = {
             x: level.thorns.x - 32,
@@ -777,10 +960,12 @@ export function createM3Scene(
           }
         }
 
-        // 可露希尔互动：配发【工程冲刺推进器】+【全新护盾装置】
+        // 可露希尔互动：配发冲刺推进器 + 靠近开启商店入口
         if (level.closure) {
-          const distToClosure = Math.hypot(rect.x - level.closure.x, rect.y - level.closure.y);
-          if (distToClosure < 140) this.triggerNarrative('closure_near');
+          const distToClosure = Math.hypot(centerX - (level.closure.x + 8), centerY - level.closure.y);
+          if (distToClosure < 145) this.triggerNarrative('closure_near');
+          this.nearClosure = distToClosure < 78;
+          this.visuals.setClosurePromptVisible(this.nearClosure);
           const closureZone = {
             x: level.closure.x - 24,
             y: level.closure.y - 36,
@@ -791,6 +976,21 @@ export function createM3Scene(
             run = unlockClosureGear(run);
             this.visuals.spawnClosureGiftFx();
             this.triggerNarrative('closure_gift');
+          }
+        } else {
+          this.nearClosure = false;
+        }
+
+        // PRTS 核心微恐隐藏彩蛋（无奖励，触发普瑞赛斯惊吓）
+        if (level.prtsCore && !run.discoveredPrtsCore) {
+          const distToCore = Math.hypot(centerX - (level.prtsCore.x + 8), centerY - level.prtsCore.y);
+          if (distToCore < 74) {
+            run = markPrtsCoreDiscovered(run);
+            prtsScareAt = Date.now();
+            playPriestessSting(reducedMotion);
+            this.visuals.triggerPrtsCoreScareFx();
+            this.triggerNarrative('prts_core_scare');
+            this.emitSnapshot(true);
           }
         }
 
@@ -848,7 +1048,7 @@ export function createM3Scene(
         this.animState = updateCatAnim(this.animState, {
           vx: this.body.velocity.x,
           vy: this.body.velocity.y,
-          grounded: groundedAfter,
+          grounded: groundedAfter || decision.climbing,
           justLanded,
           justAirJumped: justAirJumped || decision.dashing,
           completed: next.status === 'complete',
@@ -874,6 +1074,7 @@ export function createM3Scene(
         if (fullReset || wasComplete) {
           run = createRun(TOTAL_ORIGINITE_COUNT);
           storyFeed = createStoryFeed();
+          prtsScareAt = undefined;
           collectedSanity.clear();
           collectedShield.clear();
           activatedCheckpoints.clear();
@@ -884,7 +1085,6 @@ export function createM3Scene(
         }
 
         run = retryRun(run);
-        // 检查点复活时刷新回血/护盾补给，保留已解锁能力、探索地图与已收集至纯源石
         collectedSanity.clear();
         collectedShield.clear();
         if (run.checkpointRoomId && run.checkpointPos) {
@@ -910,6 +1110,7 @@ export function createM3Scene(
         this.visuals.updatePlayer(this.body.x, this.body.y, this.animState.anim, this.animState.facing, {
           invuln: this.invulnTimerMs > 0,
           dashing: this.movement.dashTimer > 0,
+          climbing: this.movement.climbing,
           shield: run.shield,
           timeMs: elapsedMs,
         });

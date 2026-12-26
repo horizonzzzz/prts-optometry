@@ -2,17 +2,22 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Link } from 'react-router-dom';
 import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
+import type { ShopItemId, ShopPurchaseResult } from '../m3/core/shop';
 import type { StoryLine } from '../m3/core/story';
 import { M3Minimap } from '../m3/ui/M3Minimap';
-import { WORLD_ROOM_LIST } from '../m3/world/worldMap';
+import { M3ShopModal } from '../m3/ui/M3ShopModal';
+import { NORMAL_ROOM_COUNT, WORLD_ROOMS } from '../m3/world/worldMap';
 import itemDeviceIcon from '../../assets/m3/item-device.png?inline';
+import itemLmdIcon from '../../assets/m3/item-lmd.png?inline';
 import itemOriginiteIcon from '../../assets/m3/item-originite.png?inline';
 import itemSanityIcon from '../../assets/m3/item-sanity.png?inline';
 import portraitClosure from '../../assets/m3/portrait-closure.png?inline';
 import portraitDoctor from '../../assets/m3/portrait-doctor.png?inline';
 import portraitElysium from '../../assets/m3/portrait-elysium.png?inline';
 import portraitKaltsit from '../../assets/m3/portrait-kaltsit.png?inline';
+import portraitPriestess from '../../assets/m3/portrait-priestess.png?inline';
 import portraitThorns from '../../assets/m3/portrait-thorns.png?inline';
+import priestessStareImage from '../../assets/m3/priestess-stare.png?inline';
 import recallImage from '../../assets/m3/recall-kaltsit.png?inline';
 import '../styles/m3.scss';
 
@@ -23,6 +28,7 @@ const SPEAKER_CLASS: Record<StoryLine['speaker'], string> = {
   doctor: 'm3-comms--doctor',
   prts: 'm3-comms--prts',
   closure: 'm3-comms--closure',
+  priestess: 'm3-comms--priestess',
 };
 
 const SPEAKER_PORTRAIT: Partial<Record<StoryLine['speaker'], string>> = {
@@ -31,6 +37,7 @@ const SPEAKER_PORTRAIT: Partial<Record<StoryLine['speaker'], string>> = {
   kaltsit: portraitKaltsit,
   doctor: portraitDoctor,
   closure: portraitClosure,
+  priestess: portraitPriestess,
 };
 
 export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
@@ -46,15 +53,21 @@ export default function M3RescuePage() {
   const retry = useRef<HTMLButtonElement>(null);
   const input = useRef(createInput());
   const scene = useRef<M3Scene | null>(null);
+  const lastScareAt = useRef<number | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<M3SceneSnapshot | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
+  const [shopOpen, setShopOpen] = useState(false);
+  const [scareActive, setScareActive] = useState(false);
   const run = snapshot?.run;
-  const activeStory = run?.status === 'playing' && !mapExpanded ? snapshot?.activeStory : undefined;
+  const modalOpen = mapExpanded || shopOpen;
+  const activeStory = run?.status === 'playing' && !modalOpen ? snapshot?.activeStory : undefined;
   const dashReady = Boolean(snapshot?.dashReady);
   const windActive = Boolean(snapshot?.windActive);
-  const active = ready && run?.status === 'playing' && !mapExpanded;
+  const nearClosure = Boolean(snapshot?.nearClosure);
+  const nearVine = Boolean(snapshot?.nearVine);
+  const active = ready && run?.status === 'playing' && !modalOpen;
   const [displayNotice, setDisplayNotice] = useState('');
 
   async function toggleFullscreen() {
@@ -72,6 +85,7 @@ export default function M3RescuePage() {
   }
 
   function toggleMap() {
+    setShopOpen(false);
     setMapExpanded((prev) => {
       const next = !prev;
       input.current.clear();
@@ -79,6 +93,22 @@ export default function M3RescuePage() {
       if (!next) playArea.current?.focus({ preventScroll: true });
       return next;
     });
+  }
+
+  function toggleShop() {
+    setMapExpanded(false);
+    setShopOpen((prev) => {
+      const next = !prev;
+      input.current.clear();
+      scene.current?.setPaused?.(next);
+      if (!next) playArea.current?.focus({ preventScroll: true });
+      return next;
+    });
+  }
+
+  function handleBuyItem(itemId: ShopItemId): ShopPurchaseResult {
+    if (scene.current?.buyItem) return scene.current.buyItem(itemId);
+    return { run: run!, bought: false };
   }
 
   useEffect(() => {
@@ -117,10 +147,21 @@ export default function M3RescuePage() {
   useEffect(() => {
     if (run && run.status !== 'playing') {
       setMapExpanded(false);
+      setShopOpen(false);
       scene.current?.setPaused?.(false);
       retry.current?.focus({ preventScroll: true });
     }
   }, [run?.status]);
+
+  // 普瑞赛斯 PRTS 核心微恐闪现（每次触发持续 1500ms）
+  useEffect(() => {
+    const scareAt = snapshot?.prtsScareAt;
+    if (!scareAt || scareAt === lastScareAt.current) return;
+    lastScareAt.current = scareAt;
+    setScareActive(true);
+    const timer = window.setTimeout(() => setScareActive(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [snapshot?.prtsScareAt]);
 
   function press(event: ReactPointerEvent<HTMLButtonElement>, action: InputAction) {
     if (!active || event.button !== 0) return;
@@ -133,6 +174,7 @@ export default function M3RescuePage() {
   }
   function restart() {
     setMapExpanded(false);
+    setShopOpen(false);
     scene.current?.setPaused?.(false);
     input.current.clear();
     scene.current?.retry();
@@ -140,6 +182,9 @@ export default function M3RescuePage() {
   }
   function restartFromStart() {
     setMapExpanded(false);
+    setShopOpen(false);
+    lastScareAt.current = undefined;
+    setScareActive(false);
     scene.current?.setPaused?.(false);
     input.current.clear();
     if (scene.current?.restartFull) scene.current.restartFull();
@@ -151,6 +196,9 @@ export default function M3RescuePage() {
   const hp = run?.hp ?? maxHp;
   const shield = run?.shield ?? 0;
   const hasCheckpoint = (run?.checkpointIndex ?? -1) >= 0;
+  const normalVisitedCount = run
+    ? run.visitedRooms.filter((id) => !WORLD_ROOMS[id].secret).length
+    : 1;
 
   return (
     <main className="m3-page">
@@ -158,23 +206,35 @@ export default function M3RescuePage() {
         <section ref={playArea} className="m3-play" tabIndex={0} aria-label="横版跳跃营救行动" aria-describedby="m3-instructions"
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) input.current.clear(); }}
           onKeyDown={(event) => {
-            if (ready && run?.status === 'playing' && (event.code === 'KeyM' || event.code === 'Tab' || (event.code === 'Escape' && mapExpanded))) {
-              event.preventDefault();
-              if (!event.repeat) toggleMap();
-              return;
+            if (ready && run?.status === 'playing') {
+              if ((event.code === 'KeyE' || event.code === 'KeyF') && (nearClosure || shopOpen)) {
+                event.preventDefault();
+                if (!event.repeat) toggleShop();
+                return;
+              }
+              if (event.code === 'Escape' && shopOpen) {
+                event.preventDefault();
+                if (!event.repeat) toggleShop();
+                return;
+              }
+              if (event.code === 'KeyM' || event.code === 'Tab' || (event.code === 'Escape' && mapExpanded)) {
+                event.preventDefault();
+                if (!event.repeat) toggleMap();
+                return;
+              }
             }
             const action = KEY_ACTIONS[event.code];
             if (!active || !action) return;
             event.preventDefault();
             if (!event.repeat) input.current.set(event.code, action, true);
           }}>
-          <div className={`m3-viewport ${run?.zoneIndex === 2 ? 'm3-viewport--sunlit' : ''}`}>
+          <div className={`m3-viewport ${run?.zoneIndex === 2 ? 'm3-viewport--sunlit' : ''} ${run?.currentRoomId === 'prts_core' ? 'm3-viewport--core' : ''}`}>
             <div ref={host} className="m3-canvas" aria-hidden="true" />
             <nav className="m3-tools" aria-label="游戏选项">
               <Link to="/index" className="m3-tool" aria-label="返回游戏菜单">‹</Link>
               <button type="button" className="m3-tool" onClick={toggleFullscreen} aria-label="切换全屏">⛶</button>
               <button type="button" className="m3-tool m3-tool--map" onClick={toggleMap} aria-label="切换战术地图">M</button>
-              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动 · 空格 / Z / ↑ 跳跃<br />Shift / K / X 工程冲刺 · M / Tab 战术地图<br />罗德岛 9 区域自由探索：救极境获二段跳，找可露希尔拿冲刺与护盾，探索温室与训练中枢，收集 6 颗至纯源石并救下真博士！</p></details>
+              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动 · 空格 / Z / ↑ 跳跃<br />W / S / ↓ 攀爬藤蔓与缆网 · Shift / K / X 工程冲刺<br />E / F 与可露希尔交易 · M / Tab 战术地图<br />先救极境拿二段跳、找可露希尔领冲刺并逛采购部，再去训练室领棘刺「至高之术」，最终冲上露天甲板救回真博士！</p></details>
             </nav>
             {ready && run?.status === 'playing' && (
               <M3Minimap
@@ -202,9 +262,13 @@ export default function M3RescuePage() {
                     SHIELD ×{shield}
                   </span>
                 )}
+                <span className="m3-chip m3-chip--lmd">
+                  <img src={itemLmdIcon} alt="" className="m3-vitals__icon" />
+                  {run?.lmd ?? 100}
+                </span>
                 <span className="m3-chip m3-chip--originite">
                   <img src={itemOriginiteIcon} alt="" className="m3-vitals__icon" />
-                  {run?.originiteCount ?? 0}/{run?.totalOriginite ?? 6}
+                  {run?.originiteCount ?? 0}/{run?.totalOriginite ?? 8}
                 </span>
               </div>
               <div className="m3-location__meta">
@@ -216,6 +280,7 @@ export default function M3RescuePage() {
                   </span>
                 )}
                 {run?.metThorns && <span className="m3-chip m3-chip--destreza">至高之术 · HP+1/疾冲</span>}
+                {run?.hasWindBoots && <span className="m3-chip m3-chip--boots">磁力猫爪靴</span>}
                 {windActive && <span className="m3-chip m3-chip--wind">WIND // 逆风</span>}
               </div>
             </div>
@@ -236,6 +301,31 @@ export default function M3RescuePage() {
               </div>
             )}
             {displayNotice && <p className="m3-notice" role="status">{displayNotice}</p>}
+            {nearClosure && active && (
+              <button
+                type="button"
+                className="m3-shop-trigger"
+                onClick={toggleShop}
+                aria-label="进入可露希尔商店（快捷键 E）"
+              >
+                <img src={portraitClosure} alt="" aria-hidden="true" className="m3-shop-trigger__avatar" />
+                <span>进入可露希尔商店 [E]</span>
+              </button>
+            )}
+            {nearVine && active && (
+              <div className="m3-controls m3-controls--climb" aria-label="藤蔓攀爬控制">
+                <button type="button" className="m3-control m3-control--climb" aria-label="上爬"
+                  onPointerDown={(event) => press(event, 'up')} onPointerUp={(event) => release(event, 'up')}
+                  onPointerCancel={(event) => release(event, 'up')} onLostPointerCapture={(event) => release(event, 'up')}>
+                  ▲
+                </button>
+                <button type="button" className="m3-control m3-control--climb" aria-label="下爬"
+                  onPointerDown={(event) => press(event, 'down')} onPointerUp={(event) => release(event, 'down')}
+                  onPointerCancel={(event) => release(event, 'down')} onLostPointerCapture={(event) => release(event, 'down')}>
+                  ▼
+                </button>
+              </div>
+            )}
             <div className="m3-controls m3-controls--move" aria-label="移动控制">
               {(['left', 'right'] as const).map((action) => <button key={action} type="button"
                 className="m3-control m3-control--move-button" disabled={!active}
@@ -260,6 +350,18 @@ export default function M3RescuePage() {
                 跳跃 ↑
               </button>
             </div>
+            {scareActive && (
+              <div className="m3-priestess-scare" aria-hidden="true">
+                <img src={priestessStareImage} alt="" className="m3-priestess-scare__img" />
+                <div className="m3-priestess-scare__caption">
+                  <span>PRTS // ROOT_OVERRIDE</span>
+                  <strong>「找到你了。」</strong>
+                </div>
+              </div>
+            )}
+            {shopOpen && run && run.status === 'playing' && (
+              <M3ShopModal run={run} onBuy={handleBuyItem} onClose={toggleShop} />
+            )}
             {(!ready || error) && <div className="m3-overlay" role="status"><div className="m3-overlay__panel"><p>{error ? '画面加载失败，请检查浏览器的 WebGL 支持。' : '小猫正在溜出医务室…'}</p></div></div>}
             {ready && run?.status === 'recalled' && <div className="m3-overlay">
               <div className="m3-overlay__panel">
@@ -287,20 +389,24 @@ export default function M3RescuePage() {
                 <span className="m3-eyebrow">OPERATION CLEAR // RHODES ISLAND</span>
                 <h2>营救博士成功！</h2>
                 <div className="m3-result">
-                  <span>探索区域 <strong>{run.visitedRooms.length}/{WORLD_ROOM_LIST.length}</strong></span>
+                  <span>探索区域 <strong>{normalVisitedCount}/{NORMAL_ROOM_COUNT}</strong></span>
                   <span>至纯源石 <strong>{run.originiteCount}/{run.totalOriginite}</strong></span>
+                  <span>结余龙门币 <strong>{run.lmd}</strong></span>
                   <span>回收次数 <strong>{run.recallCount}</strong></span>
                   <span>评级 <strong className="m3-result__rating">{getClearRating(run.recallCount)}</strong></span>
                 </div>
                 <div className="m3-result__badges">
                   <span className={`m3-badge ${run.rescuedElysium ? 'm3-badge--on' : ''}`}>极境二段跳 {run.rescuedElysium ? '✓' : '—'}</span>
                   <span className={`m3-badge ${run.metClosure ? 'm3-badge--on' : ''}`}>可露希尔冲刺 {run.metClosure ? '✓' : '—'}</span>
-                  <span className={`m3-badge ${run.metThorns ? 'm3-badge--on' : ''}`}>棘刺碰面 {run.metThorns ? '✓' : '—'}</span>
+                  <span className={`m3-badge ${run.metThorns ? 'm3-badge--on' : ''}`}>棘刺至高之术 {run.metThorns ? '✓' : '—'}</span>
                   <span className={`m3-badge ${run.visitedGreenhouse ? 'm3-badge--on' : ''}`}>生态温室 {run.visitedGreenhouse ? '✓' : '—'}</span>
                   <span className={`m3-badge ${run.visitedTraining ? 'm3-badge--on' : ''}`}>训练中枢 {run.visitedTraining ? '✓' : '—'}</span>
                   <span className={`m3-badge ${run.hitFakeGoal ? 'm3-badge--prank' : 'm3-badge--on'}`}>
                     纸板假博士 {run.hitFakeGoal ? '已中计' : '未上当'}
                   </span>
+                  {run.discoveredPrtsCore && (
+                    <span className="m3-badge m3-badge--core">PRTS 核心 // 已被注视</span>
+                  )}
                 </div>
                 <button ref={retry} className="m3-action" type="button" onClick={restartFromStart}>再次潜入</button>
               </div>
@@ -312,7 +418,7 @@ export default function M3RescuePage() {
             </div>
           </div>
         </section>
-        <p className="m3-instructions" id="m3-instructions">M3 营救行动。方向键 / A·D 移动，空格 / Z / ↑ 跳跃，Shift / K / X 冲刺，M / Tab 打开罗德岛战术地图；触屏使用左下与右下按钮。探索 9 个互联区域、解锁能力、收集至纯源石并救下真博士。</p>
+        <p className="m3-instructions" id="m3-instructions">M3 营救行动。方向键 / A·D 移动，W / S / ↓ 攀爬藤蔓，空格 / Z / ↑ 跳跃，Shift / K / X 冲刺，E / F 打开可露希尔商店，M / Tab 打开罗德岛战术地图；触屏使用屏幕按钮。探索 12 个互联区域与隐藏房间、解锁能力、收集至纯源石并救下真博士。</p>
       </div>
     </main>
   );

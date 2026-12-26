@@ -2,13 +2,14 @@ import Phaser from 'phaser';
 import type { CatAnimKey } from '../core/animation';
 import { RULES } from '../core/rules';
 import type { Rect } from '../world/level';
-import type { ExitSide, RoomTheme, WorldRoom } from '../world/worldMap';
-import { ensureM3PixelTextures, TEX, TILE_FRAME } from './pixelTextures';
+import type { ExitSide, MovingPlatformDef, RoomTheme, WorldRoom } from '../world/worldMap';
+import { ensureM3PixelTextures, TEX, TILE_FRAME, TILE_FRAME_COUNT } from './pixelTextures';
 import { THEME } from './theme';
 
 export const CAT_SHEET_KEY = 'm3-cat-sheet';
 export const NPC_SHEET_KEY = 'm3-npcs-sheet';
 export const NPC_EXTRA_SHEET_KEY = 'm3-npcs-extra-sheet';
+export const BG_INFIRMARY_KEY = 'm3-art-bg-infirmary';
 export const BG_INTERIOR_KEY = 'm3-art-bg-interior';
 export const BG_FAR_KEY = 'm3-art-bg-far';
 export const BG_MID_KEY = 'm3-art-bg-mid';
@@ -17,9 +18,13 @@ export const BG_GREENHOUSE_KEY = 'm3-art-bg-greenhouse';
 export const BG_TRAINING_KEY = 'm3-art-bg-training';
 export const BG_WORKSHOP_KEY = 'm3-art-bg-workshop';
 export const BG_CARGO_KEY = 'm3-art-bg-cargo';
+export const BG_PIPEWAY_KEY = 'm3-art-bg-pipeway';
+export const BG_COMMAND_KEY = 'm3-art-bg-command';
+export const BG_PRTS_CORE_KEY = 'm3-art-bg-prts-core';
 export const ITEM_SANITY_KEY = 'm3-item-sanity';
 export const ITEM_DEVICE_KEY = 'm3-item-device';
 export const ITEM_ORIGINITE_KEY = 'm3-item-originite';
+export const ITEM_LMD_KEY = 'm3-item-lmd';
 
 export type DecoyVisual = {
   rect: Rect;
@@ -51,9 +56,15 @@ export type PickupVisual = {
   baseY: number;
 };
 
+export type MovingPlatformVisual = {
+  def: MovingPlatformDef;
+  container: Phaser.GameObjects.Container;
+};
+
 export type PlayerRenderOptions = Readonly<{
   invuln?: boolean;
   dashing?: boolean;
+  climbing?: boolean;
   shield?: number;
   timeMs?: number;
 }>;
@@ -63,10 +74,12 @@ export type RoomVisualInitState = Readonly<{
   metClosure: boolean;
   metThorns: boolean;
   hitFakeGoal: boolean;
+  discoveredPrtsCore: boolean;
   activatedCheckpoints: ReadonlySet<number>;
   collectedSanity: ReadonlySet<number>;
   collectedShield: ReadonlySet<number>;
   collectedOriginite: ReadonlySet<number>;
+  collectedLmd: ReadonlySet<number>;
 }>;
 
 export type SceneVisuals = {
@@ -74,11 +87,17 @@ export type SceneVisuals = {
   decoys: DecoyVisual[];
   invisibles: InvisibleVisual[];
   fallingTraps: FallingTrapVisual[];
+  movingPlatforms: MovingPlatformVisual[];
   sanityPickups: PickupVisual[];
   shieldPickups: PickupVisual[];
   originitePickups: PickupVisual[];
+  lmdPickups: PickupVisual[];
   updatePlayer(x: number, y: number, anim: CatAnimKey, facing: 1 | -1, opts?: PlayerRenderOptions): void;
   updateCameraEffects(camera: Phaser.Cameras.Scene2D.Camera, timeMs: number, dtMs: number, windActive: boolean): void;
+  updateSecretWallProximity(playerCx: number, playerCy: number): void;
+  setClosurePromptVisible(visible: boolean): void;
+  triggerSpringFx(index: number): void;
+  triggerPrtsCoreScareFx(): void;
   spawnLandDust(x: number, y: number): void;
   spawnDoubleJumpFx(x: number, y: number, facing: 1 | -1): void;
   spawnDashFx(x: number, y: number, facing: 1 | -1, destreza?: boolean): void;
@@ -89,7 +108,7 @@ export type SceneVisuals = {
   revealFakeDoctor(): void;
   revealInvisible(index: number): void;
   activateCheckpointVisual(index: number): void;
-  collectPickupVisual(kind: 'sanity' | 'shield' | 'originite', index: number): void;
+  collectPickupVisual(kind: 'sanity' | 'shield' | 'originite' | 'lmd', index: number): void;
   spawnDecoyBreakFx(x: number, y: number): void;
   syncPersistentState(state: RoomVisualInitState): void;
 };
@@ -99,6 +118,7 @@ type ThemeVisualProfile = Readonly<{
   accentHex: string;
   dustA: number;
   dustB: number;
+  solidTint: number;
   hazeAlpha: number;
   fgBeamAlpha: number;
   vignetteAlpha: number;
@@ -109,11 +129,26 @@ type ThemeVisualProfile = Readonly<{
 }>;
 
 const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
+  infirmary: {
+    accent: THEME.cyanBright,
+    accentHex: '#7dd3fc',
+    dustA: THEME.cyanBright,
+    dustB: THEME.green,
+    solidTint: 0xe2f3ff,
+    hazeAlpha: 0.45,
+    fgBeamAlpha: 0.34,
+    vignetteAlpha: 0.68,
+    lampAlpha: 0.3,
+    lampTint: THEME.cyanBright,
+    sunBeamAlpha: 0.1,
+    sunBeamTint: THEME.cyanBright,
+  },
   interior: {
     accent: THEME.cyan,
     accentHex: '#38bdf8',
     dustA: THEME.cyanBright,
     dustB: THEME.amber,
+    solidTint: 0xffffff,
     hazeAlpha: 0.72,
     fgBeamAlpha: 0.62,
     vignetteAlpha: 0.85,
@@ -127,6 +162,7 @@ const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
     accentHex: '#38bdf8',
     dustA: THEME.cyanBright,
     dustB: THEME.amber,
+    solidTint: 0xf4f9ff,
     hazeAlpha: 0.82,
     fgBeamAlpha: 0.72,
     vignetteAlpha: 0.9,
@@ -140,6 +176,7 @@ const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
     accentHex: '#f5b82e',
     dustA: THEME.orange,
     dustB: THEME.amber,
+    solidTint: 0xffeeda,
     hazeAlpha: 0.78,
     fgBeamAlpha: 0.74,
     vignetteAlpha: 0.95,
@@ -153,6 +190,7 @@ const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
     accentHex: '#fb7185',
     dustA: THEME.closureRed,
     dustB: THEME.cyanBright,
+    solidTint: 0xfce7f0,
     hazeAlpha: 0.65,
     fgBeamAlpha: 0.56,
     vignetteAlpha: 0.82,
@@ -161,11 +199,40 @@ const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
     sunBeamAlpha: 0,
     sunBeamTint: THEME.sunBeam,
   },
+  pipeway: {
+    accent: THEME.shieldCyan,
+    accentHex: '#22d3ee',
+    dustA: THEME.shieldCyan,
+    dustB: THEME.orange,
+    solidTint: 0xeadfd2,
+    hazeAlpha: 0.62,
+    fgBeamAlpha: 0.66,
+    vignetteAlpha: 0.88,
+    lampAlpha: 0.36,
+    lampTint: THEME.orange,
+    sunBeamAlpha: 0,
+    sunBeamTint: THEME.sunBeam,
+  },
+  command: {
+    accent: THEME.cyanBright,
+    accentHex: '#60a5fa',
+    dustA: THEME.cyanBright,
+    dustB: THEME.yellow,
+    solidTint: 0xd9e8f5,
+    hazeAlpha: 0.68,
+    fgBeamAlpha: 0.48,
+    vignetteAlpha: 0.86,
+    lampAlpha: 0.32,
+    lampTint: THEME.cyanBright,
+    sunBeamAlpha: 0.12,
+    sunBeamTint: THEME.cyanBright,
+  },
   greenhouse: {
     accent: THEME.green,
     accentHex: '#4ade80',
     dustA: THEME.green,
     dustB: THEME.sunGold,
+    solidTint: 0xd4f2dc,
     hazeAlpha: 0.25,
     fgBeamAlpha: 0.14,
     vignetteAlpha: 0.4,
@@ -179,6 +246,7 @@ const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
     accentHex: '#f0d878',
     dustA: THEME.cyanBright,
     dustB: THEME.yellow,
+    solidTint: 0xf7f2df,
     hazeAlpha: 0.58,
     fgBeamAlpha: 0.45,
     vignetteAlpha: 0.76,
@@ -192,6 +260,7 @@ const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
     accentHex: '#ffd802',
     dustA: THEME.sunGold,
     dustB: THEME.sunBeam,
+    solidTint: 0xfff5e0,
     hazeAlpha: 0.12,
     fgBeamAlpha: 0.06,
     vignetteAlpha: 0.32,
@@ -199,6 +268,20 @@ const THEME_PROFILES: Readonly<Record<RoomTheme, ThemeVisualProfile>> = {
     lampTint: THEME.sunGold,
     sunBeamAlpha: 0.44,
     sunBeamTint: THEME.sunBeam,
+  },
+  prts_core: {
+    accent: THEME.hazard,
+    accentHex: '#d93848',
+    dustA: THEME.hazard,
+    dustB: THEME.thornsGlow,
+    solidTint: 0x62536b,
+    hazeAlpha: 0.88,
+    fgBeamAlpha: 0.35,
+    vignetteAlpha: 1,
+    lampAlpha: 0.2,
+    lampTint: THEME.hazard,
+    sunBeamAlpha: 0,
+    sunBeamTint: THEME.hazard,
   },
 };
 
@@ -215,9 +298,11 @@ function clamp01(value: number): number {
 
 function registerTileFrames(scene: Phaser.Scene) {
   const tex = scene.textures.get(TEX.tiles);
-  if (!tex || tex.has('0')) return;
-  for (let i = 0; i < 14; i += 1) {
-    tex.add(String(i), 0, i * 16, 0, 16, 16);
+  if (!tex) return;
+  for (let i = 0; i < TILE_FRAME_COUNT; i += 1) {
+    if (!tex.has(String(i))) {
+      tex.add(String(i), 0, i * 16, 0, 16, 16);
+    }
   }
 }
 
@@ -283,7 +368,7 @@ export function drawScene(
   const viewH = RULES.height;
 
   // =========================================================================
-  // L0 - L3：6 套 PRTS 官方场景主题视差背景与光照氛围
+  // L0 - L3：11 套主题视差背景与光照氛围
   // =========================================================================
   scene.add.image(0, 0, TEX.sky).setOrigin(0, 0).setDisplaySize(viewW, viewH).setScrollFactor(0).setDepth(0);
 
@@ -306,15 +391,18 @@ export function drawScene(
       : scene.add.tileSprite(0, 134, viewW, 220, TEX.farHull).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(0.9);
   } else {
     const bgKeyByTheme: Partial<Record<RoomTheme, string>> = {
+      infirmary: BG_INFIRMARY_KEY,
       cargo: BG_CARGO_KEY,
       workshop: BG_WORKSHOP_KEY,
+      pipeway: BG_PIPEWAY_KEY,
+      command: BG_COMMAND_KEY,
       greenhouse: BG_GREENHOUSE_KEY,
       training: BG_TRAINING_KEY,
       sunlit: BG_SUN_FAR_KEY,
+      prts_core: BG_PRTS_CORE_KEY,
     };
     const key = bgKeyByTheme[room.theme];
     if (key && scene.textures.exists(key)) {
-      // 略宽于视口并随房间卷轴缓缓平移，既呈现景深又绝不出现拼接缝
       panBg = scene.add.image(0, 0, key).setOrigin(0, 0).setDisplaySize(864, viewH).setScrollFactor(0).setDepth(2);
     }
   }
@@ -331,6 +419,10 @@ export function drawScene(
     const shopTint = scene.add.graphics().setScrollFactor(0).setDepth(4);
     shopTint.fillGradientStyle(THEME.closureRed, THEME.cyan, THEME.shadow, THEME.shadow, 0.10, 0.08, 0.14, 0.14);
     shopTint.fillRect(0, 0, viewW, viewH);
+  } else if (room.theme === 'prts_core') {
+    const coreTint = scene.add.graphics().setScrollFactor(0).setDepth(4);
+    coreTint.fillGradientStyle(THEME.shadow, THEME.hazard, THEME.shadow, THEME.shadow, 0.42, 0.12, 0.36, 0.42);
+    coreTint.fillRect(0, 0, viewW, viewH);
   }
 
   const sunBeams = profile.sunBeamAlpha > 0
@@ -353,13 +445,13 @@ export function drawScene(
   const plateX = 54;
   const plateY = 128;
   const bgPlate = scene.add.graphics().setDepth(8);
-  bgPlate.fillStyle(THEME.steelDark, 0.64).fillRect(plateX - 8, plateY - 6, 198, 34);
+  bgPlate.fillStyle(THEME.steelDark, room.theme === 'prts_core' ? 0.8 : 0.64).fillRect(plateX - 8, plateY - 6, 198, 34);
   bgPlate.fillStyle(profile.accent, 0.9).fillRect(plateX - 8, plateY - 6, 3, 34);
-  scene.add.text(plateX, plateY - 2, `RI // ${room.title.split('·')[0].trim()}`, {
+  scene.add.text(plateX, plateY - 2, room.theme === 'prts_core' ? 'ROOT // PRTS-00' : `RI // ${room.title.split('·')[0].trim()}`, {
     fontFamily: 'Bender, sans-serif',
     fontSize: '11px',
     fontStyle: 'bold',
-    color: '#d9edf7',
+    color: room.theme === 'prts_core' ? '#ff8a95' : '#d9edf7',
   }).setDepth(8).setAlpha(0.84);
   scene.add.text(plateX, plateY + 13, room.shortLabel, {
     fontFamily: "SourceHan, 'Noto Sans SC', sans-serif",
@@ -367,21 +459,45 @@ export function drawScene(
     color: profile.accentHex,
   }).setDepth(8).setAlpha(0.82);
 
+  // 区域环境装饰（管道廊金属管网、温室藤蔓光束）
+  if (room.theme === 'pipeway') {
+    const pipeDeco = scene.add.graphics().setDepth(7).setAlpha(0.55);
+    pipeDeco.fillStyle(0x1f2d38, 1).fillRect(0, 34, level.width, 10);
+    pipeDeco.fillStyle(0x3a5266, 1).fillRect(0, 35, level.width, 2);
+    pipeDeco.fillStyle(0x19232c, 1).fillRect(0, 52, level.width, 6);
+    for (let px = 48; px < level.width; px += 128) {
+      pipeDeco.fillStyle(0x4b6478, 1).fillRect(px, 31, 8, 16);
+      pipeDeco.fillStyle(THEME.orange, 0.85).fillRect(px + 2, 37, 4, 4);
+    }
+  }
+
   // =========================================================================
-  // 门洞与岔路出口引导（明确区分通道与坑，类银河恶魔城探索指引）
+  // 门洞与岔路出口引导（隐藏通道用裂缝伪装墙替代亮门牌）
   // =========================================================================
   const exitGlows: Phaser.GameObjects.Image[] = [];
+  const secretWallTiles: { sprite: Phaser.GameObjects.Image; cx: number; cy: number }[] = [];
   const exitGfx = scene.add.graphics().setDepth(10);
   for (const exit of room.exits) {
     const z = exit.zone;
+    if (exit.hidden) {
+      // 类银河恶魔城隐藏假墙：带微弱红青裂缝的伪装钢板，靠近后淡出显露密道
+      for (let ty = z.y; ty < z.y + z.height; ty += RULES.tile) {
+        const sp = scene.add.image(z.x, ty, TEX.tiles, String(TILE_FRAME.secretWall))
+          .setOrigin(0, 0)
+          .setDepth(16)
+          .setTint(profile.solidTint);
+        secretWallTiles.push({ sprite: sp, cx: z.x + 8, cy: ty + 8 });
+      }
+      continue;
+    }
+
     const cx = z.x + z.width / 2;
     const cy = z.y + z.height / 2;
     const isHorizontal = exit.side === 'left' || exit.side === 'right';
-    const markerColor = exit.hint?.includes('冲刺') || exit.hint?.includes('二段跳')
+    const markerColor = exit.requiresDash || exit.hint?.includes('冲刺') || exit.hint?.includes('二段跳')
       ? THEME.yellow
-      : THEME.cyanBright;
+      : room.theme === 'prts_core' ? THEME.hazard : THEME.cyanBright;
 
-    // 通道半透明光幕
     exitGfx.fillStyle(markerColor, 0.16).fillRect(z.x, z.y, z.width, z.height);
     if (isHorizontal) {
       const edgeX = exit.side === 'left' ? z.x + 2 : z.x + z.width - 4;
@@ -413,14 +529,14 @@ export function drawScene(
       fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
       fontSize: '9px',
       fontStyle: 'bold',
-      color: markerColor === THEME.yellow ? '#ffd802' : '#7dd3fc',
+      color: markerColor === THEME.yellow ? '#ffd802' : markerColor === THEME.hazard ? '#ff8a95' : '#7dd3fc',
       backgroundColor: '#0b1016cc',
       padding: { x: 4, y: 2 },
     }).setOrigin(ox, oy).setDepth(19);
   }
 
   // =========================================================================
-  // L4：玩法层瓦片（实心钢板、单向平台、脆性假板、猫里奥隐形砖、尖刺、下坠陷阱、检查点）
+  // L4：玩法层瓦片（实心钢板、单向平台、藤蔓/缆网、气流、跳板、输送带、移动吊台等）
   // =========================================================================
   const solidSet = new Set(level.solids.map(({ x, y }) => `${x},${y}`));
   const platformSet = new Set(level.platforms.map(({ x, y }) => `${x},${y}`));
@@ -438,7 +554,8 @@ export function drawScene(
     } else {
       frame = ((tile.x / RULES.tile + tile.y / RULES.tile) % 7 === 0) ? TILE_FRAME.bulkheadB : TILE_FRAME.bulkheadA;
     }
-    scene.add.image(tile.x, tile.y, TEX.tiles, String(frame)).setOrigin(0, 0).setDepth(12);
+    const img = scene.add.image(tile.x, tile.y, TEX.tiles, String(frame)).setOrigin(0, 0).setDepth(12);
+    if (profile.solidTint !== 0xffffff) img.setTint(profile.solidTint);
   }
 
   const cables = scene.add.graphics().setDepth(11);
@@ -454,6 +571,96 @@ export function drawScene(
       cables.lineStyle(1, THEME.steelLit, 0.4).lineBetween(platform.x + 11, platform.y, platform.x + 11, Math.max(0, platform.y - 54));
     }
   }
+
+  // 可攀爬藤蔓 / 露天甲板缆绳网（V）
+  const vineSprites: { sprite: Phaser.GameObjects.Image; baseX: number; row: number }[] = [];
+  const vineFrame = room.theme === 'greenhouse' ? TILE_FRAME.vineGreen : TILE_FRAME.vineRigging;
+  let vineHintPlaced = false;
+  for (const vine of level.vines) {
+    const sp = scene.add.image(vine.x, vine.y, TEX.tiles, String(vineFrame)).setOrigin(0, 0).setDepth(13);
+    vineSprites.push({ sprite: sp, baseX: vine.x, row: vine.y / RULES.tile });
+    if (!vineHintPlaced && vine.y >= 160) {
+      vineHintPlaced = true;
+      scene.add.text(vine.x + 8, vine.y - 12, 'W/S 攀爬', {
+        fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
+        fontSize: '8px',
+        fontStyle: 'bold',
+        color: room.theme === 'greenhouse' ? '#86efac' : '#fde047',
+        backgroundColor: '#0b1016cc',
+        padding: { x: 4, y: 1 },
+      }).setOrigin(0.5).setDepth(19);
+    }
+  }
+
+  // 上升蒸汽 / 生态花粉气流（U）
+  const updraftSet = new Set(level.updrafts.map(({ x, y }) => `${x},${y}`));
+  const updraftStreams: Phaser.GameObjects.TileSprite[] = [];
+  const updraftTint = room.theme === 'greenhouse' ? THEME.green : THEME.cyanBright;
+  for (const u of level.updrafts) {
+    const hasBelow = updraftSet.has(`${u.x},${u.y + RULES.tile}`);
+    if (!hasBelow) {
+      scene.add.image(u.x, u.y, TEX.tiles, String(TILE_FRAME.updraftVent)).setOrigin(0, 0).setDepth(13);
+    }
+    const stream = scene.add.tileSprite(u.x, u.y, RULES.tile, RULES.tile, TEX.updraftStream)
+      .setOrigin(0, 0)
+      .setTint(updraftTint)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.52)
+      .setDepth(11);
+    updraftStreams.push(stream);
+  }
+
+  // 气压弹力跳板（P）
+  const springVisuals = level.springs.map((rect) => {
+    const glow = scene.add.image(rect.x + 8, rect.y + 10, TEX.glowOrb)
+      .setTint(THEME.cyanBright)
+      .setDisplaySize(32, 24)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.36)
+      .setDepth(12);
+    const sprite = scene.add.image(rect.x, rect.y, TEX.tiles, String(TILE_FRAME.springIdle))
+      .setOrigin(0, 0)
+      .setDepth(13);
+    return { sprite, glow, x: rect.x + 8, y: rect.y + 8 };
+  });
+
+  // 工业物流输送带（> / <，贴合地面顶边铺设，动画帧滚动）
+  const conveyorRightSprites = level.conveyorsRight.map((rect) =>
+    scene.add.image(rect.x, rect.y + 10, TEX.tiles, String(TILE_FRAME.conveyorRightA))
+      .setOrigin(0, 0)
+      .setCrop(0, 0, 16, 6)
+      .setDepth(13),
+  );
+  const conveyorLeftSprites = level.conveyorsLeft.map((rect) =>
+    scene.add.image(rect.x, rect.y + 10, TEX.tiles, String(TILE_FRAME.conveyorLeftA))
+      .setOrigin(0, 0)
+      .setCrop(0, 0, 16, 6)
+      .setDepth(13),
+  );
+
+  // 轨道移动工业吊台（movingPlatforms）
+  const railGfx = scene.add.graphics().setDepth(10);
+  const movingPlatforms: MovingPlatformVisual[] = room.movingPlatforms.map((def) => {
+    if (def.axis === 'x') {
+      const x1 = def.x - def.range + def.width / 2;
+      const x2 = def.x + def.range + def.width / 2;
+      const ry = def.y + 5;
+      railGfx.lineStyle(2, THEME.steelLit, 0.65).lineBetween(x1, ry, x2, ry);
+      railGfx.fillStyle(THEME.yellow, 0.85).fillRect(x1 - 2, ry - 3, 4, 6).fillRect(x2 - 2, ry - 3, 4, 6);
+    } else {
+      const rx = def.x + def.width / 2;
+      const y1 = def.y - def.range + 5;
+      const y2 = def.y + def.range + 5;
+      railGfx.lineStyle(2, THEME.steelLit, 0.65).lineBetween(rx, y1, rx, y2);
+      railGfx.fillStyle(THEME.yellow, 0.85).fillRect(rx - 3, y1 - 2, 6, 4).fillRect(rx - 3, y2 - 2, 6, 4);
+    }
+    const container = scene.add.container(def.x, def.y).setDepth(13);
+    const tileCount = Math.max(1, Math.round(def.width / RULES.tile));
+    for (let i = 0; i < tileCount; i += 1) {
+      container.add(scene.add.image(i * RULES.tile, 0, TEX.tiles, String(TILE_FRAME.movingPlatform)).setOrigin(0, 0));
+    }
+    return { def, container };
+  });
 
   const decoys: DecoyVisual[] = level.decoys.map((rect) => {
     const sprite = scene.add.image(rect.x, rect.y, TEX.tiles, String(TILE_FRAME.decoyPlate)).setOrigin(0, 0).setDepth(12);
@@ -529,6 +736,7 @@ export function drawScene(
   const sanityPickups = createPickups(level.sanityPickups, ITEM_SANITY_KEY, THEME.orange, 0.72);
   const shieldPickups = createPickups(level.shieldPickups, ITEM_DEVICE_KEY, THEME.shieldCyan, 0.72);
   const originitePickups = createPickups(level.originitePickups, ITEM_ORIGINITE_KEY, THEME.yellow, 0.75);
+  const lmdPickups = createPickups(level.lmdPickups, ITEM_LMD_KEY, THEME.cyanBright, 0.76);
 
   // =========================================================================
   // 体积工业吊灯与光柱
@@ -562,7 +770,38 @@ export function drawScene(
   }
 
   // =========================================================================
-  // 明日方舟 NPC（仅绘制当前房间存在的干员与目标）
+  // PRTS 核心终端（仅隐藏房 prts_core）
+  // =========================================================================
+  let prtsCoreOrb: Phaser.GameObjects.Image | undefined;
+  let prtsCoreGlow: Phaser.GameObjects.Image | undefined;
+  let prtsCoreTag: Phaser.GameObjects.Text | undefined;
+  let prtsCoreBaseY = 0;
+  if (level.prtsCore) {
+    const rx = level.prtsCore.x + level.prtsCore.width / 2;
+    const ry = level.prtsCore.y - 24;
+    prtsCoreBaseY = ry;
+    prtsCoreGlow = scene.add.image(rx, ry, TEX.glowOrb)
+      .setTint(THEME.hazard)
+      .setDisplaySize(148, 148)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setAlpha(0.42)
+      .setDepth(12);
+    prtsCoreOrb = scene.add.image(rx, ry, TEX.prtsCoreOrb)
+      .setOrigin(0.5)
+      .setScale(1.35)
+      .setDepth(14);
+    prtsCoreTag = scene.add.text(rx, ry - 58, 'PRTS // ROOT CORE', {
+      fontFamily: 'Bender, sans-serif',
+      fontSize: '9px',
+      fontStyle: 'bold',
+      color: '#ff8a95',
+      backgroundColor: '#12080ee6',
+      padding: { x: 6, y: 2 },
+    }).setOrigin(0.5).setDepth(19);
+  }
+
+  // =========================================================================
+  // 明日方舟 NPC（极境 / 棘刺 / 可露希尔+商店提示 / 假博士 / 真博士）
   // =========================================================================
   let elysiumSprite: Phaser.GameObjects.Sprite | undefined;
   let elysiumRope: Phaser.GameObjects.Rectangle | undefined;
@@ -618,6 +857,7 @@ export function drawScene(
 
   let closureGlow: Phaser.GameObjects.Image | undefined;
   let closureTag: Phaser.GameObjects.Text | undefined;
+  let closureShopPrompt: Phaser.GameObjects.Text | undefined;
   let closurePos = { x: 0, y: 0 };
   if (level.closure) {
     const cx = level.closure.x + level.closure.width / 2;
@@ -638,6 +878,14 @@ export function drawScene(
       backgroundColor: '#1c0d14cc',
       padding: { x: 5, y: 2 },
     }).setOrigin(0.5).setDepth(19);
+    closureShopPrompt = scene.add.text(cx, cy - 84, '[E] 进入采购部商店', {
+      fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
+      fontSize: '10px',
+      fontStyle: 'bold',
+      color: '#ffd802',
+      backgroundColor: '#121a22f0',
+      padding: { x: 6, y: 2 },
+    }).setOrigin(0.5).setDepth(21).setVisible(false);
   }
 
   let fakeDocSprite: Phaser.GameObjects.Sprite | undefined;
@@ -684,7 +932,7 @@ export function drawScene(
   }
 
   // =========================================================================
-  // 主角 M3（四脚着地奔跑跳跃黑猫 Mon3tr + 源石绿眼微光 + 护盾环）
+  // 主角 M3
   // =========================================================================
   const startX = level.spawn?.x ?? 64;
   const startY = level.spawn?.y ?? 358;
@@ -723,7 +971,8 @@ export function drawScene(
       .setDepth(22)
       .setTint(index % 3 === 0 ? profile.dustB : profile.dustA)
       .setAlpha(0.22 + (index % 5) * 0.08);
-    return { sprite, vx: -6 - (index % 4) * 3, vy: -3 - (index % 3) * 2, phase: index * 0.7 };
+    const vy = room.theme === 'prts_core' ? 4 + (index % 3) * 2 : -3 - (index % 3) * 2;
+    return { sprite, vx: -6 - (index % 4) * 3, vy, phase: index * 0.7 };
   });
 
   const windStreaks = Array.from({ length: reducedMotion || !room.hasWind ? 0 : 12 }, (_, index) => {
@@ -738,7 +987,6 @@ export function drawScene(
   vignette.fillGradientStyle(THEME.shadow, THEME.shadow, THEME.shadow, THEME.shadow, 0.42, 0.42, 0, 0).fillRect(0, 0, viewW, 34);
   vignette.fillGradientStyle(THEME.shadow, THEME.shadow, THEME.shadow, THEME.shadow, 0, 0, 0.44, 0.44).fillRect(0, viewH - 36, viewW, 36);
 
-  // 轻量瞬态特效池
   type FxItem = {
     obj: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite | Phaser.GameObjects.Arc;
     vx: number;
@@ -776,13 +1024,15 @@ export function drawScene(
     playerSprite.setAlpha(invuln && Math.floor(t / 65) % 2 === 0 ? 0.32 : 1);
 
     if (opts?.dashing) playerSprite.setTint(THEME.cyanBright);
+    else if (opts?.climbing) playerSprite.setTint(0xd9f99d);
     else playerSprite.clearTint();
 
     const shield = opts?.shield ?? 0;
     if (shield > 0) {
       shieldRing.setVisible(true);
       shieldRing.setPosition(px, py - 14);
-      shieldRing.setStrokeStyle(shield >= 2 ? 2.5 : 1.5, shield >= 2 ? THEME.yellow : THEME.shieldCyan, 0.8);
+      const ringColor = shield >= 3 ? THEME.green : shield >= 2 ? THEME.yellow : THEME.shieldCyan;
+      shieldRing.setStrokeStyle(shield >= 2 ? 2.5 : 1.5, ringColor, 0.85);
       shieldRing.setScale(reducedMotion ? 1 : 0.96 + Math.sin(t * 0.008) * 0.08);
     } else {
       shieldRing.setVisible(false);
@@ -795,6 +1045,7 @@ export function drawScene(
   }
 
   const maxScrollX = Math.max(1, level.width - viewW);
+  let lastConveyorPhase = -1;
 
   function updateCameraEffects(camera: Phaser.Cameras.Scene2D.Camera, timeMs: number, dtMs: number, windActive: boolean) {
     const scrollX = camera.scrollX;
@@ -806,6 +1057,29 @@ export function drawScene(
       if (tileBgMid) tileBgMid.tilePositionX = Math.round(scrollX * 0.5);
       if (panBg) panBg.setPosition(-Math.round(clamp01(scrollX / maxScrollX) * 94), 0);
       fgBeams.tilePositionX = Math.round(scrollX * 1.24);
+
+      for (const stream of updraftStreams) {
+        stream.tilePositionY = Math.round(t * 96);
+      }
+      for (const v of vineSprites) {
+        v.sprite.setX(Math.round(v.baseX + Math.sin(t * 2.1 + v.row * 0.45) * 1.2));
+      }
+      const conveyorPhase = Math.floor(timeMs / 130) % 2;
+      if (conveyorPhase !== lastConveyorPhase) {
+        lastConveyorPhase = conveyorPhase;
+        const rFrame = String(conveyorPhase === 0 ? TILE_FRAME.conveyorRightA : TILE_FRAME.conveyorRightB);
+        const lFrame = String(conveyorPhase === 0 ? TILE_FRAME.conveyorLeftA : TILE_FRAME.conveyorLeftB);
+        for (const sp of conveyorRightSprites) sp.setFrame(rFrame);
+        for (const sp of conveyorLeftSprites) sp.setFrame(lFrame);
+      }
+      if (prtsCoreOrb && prtsCoreGlow) {
+        const y = Math.round(prtsCoreBaseY + Math.sin(t * 1.9) * 5);
+        prtsCoreOrb.setY(y);
+        prtsCoreGlow.setY(y).setAlpha(0.32 + Math.abs(Math.sin(t * 2.3)) * 0.34);
+      }
+      if (closureShopPrompt?.visible) {
+        closureShopPrompt.setY(Math.round(closurePos.y - 56 + Math.sin(t * 4.5) * 2.5));
+      }
     }
 
     for (let i = 0; i < sunBeams.length; i += 1) {
@@ -828,7 +1102,7 @@ export function drawScene(
     if (closureGlow) closureGlow.setAlpha(reducedMotion ? 0.48 : 0.36 + Math.abs(Math.sin(t * 2.9 + 0.5)) * 0.28);
     if (goalGlow) goalGlow.setAlpha(reducedMotion ? 0.55 : 0.45 + Math.abs(Math.sin(t * 2.8)) * 0.28);
 
-    for (const group of [sanityPickups, shieldPickups, originitePickups]) {
+    for (const group of [sanityPickups, shieldPickups, originitePickups, lmdPickups]) {
       for (let i = 0; i < group.length; i += 1) {
         const item = group[i];
         if (!item.sprite.visible) continue;
@@ -845,6 +1119,7 @@ export function drawScene(
       let ny = dust.sprite.y + (dust.vy + Math.sin(t * 1.4 + dust.phase) * 4) * dt;
       if (nx < -4) nx += viewW + 8;
       if (ny < -4) ny += viewH + 8;
+      if (ny > viewH + 4) ny -= viewH + 8;
       dust.sprite.setPosition(nx, ny);
     }
 
@@ -872,6 +1147,49 @@ export function drawScene(
       fx.obj.y += fx.vy * dt;
       fx.obj.setAlpha(1 - ratio);
       if (fx.grow) fx.obj.setScale(1 + ratio * fx.grow);
+    }
+  }
+
+  function updateSecretWallProximity(playerCx: number, playerCy: number) {
+    if (secretWallTiles.length === 0) return;
+    for (const tile of secretWallTiles) {
+      const dist = Math.hypot(playerCx - tile.cx, playerCy - tile.cy);
+      const alpha = dist < 56 ? 0.18 : dist < 96 ? 0.55 : 0.94;
+      tile.sprite.setAlpha(alpha);
+    }
+  }
+
+  function setClosurePromptVisible(visible: boolean) {
+    closureShopPrompt?.setVisible(visible);
+  }
+
+  function triggerSpringFx(index: number) {
+    const sp = springVisuals[index];
+    if (!sp) return;
+    sp.sprite.setFrame(String(TILE_FRAME.springBoost));
+    sp.glow.setAlpha(0.85);
+    scene.time.delayedCall(180, () => {
+      if (sp.sprite.active) {
+        sp.sprite.setFrame(String(TILE_FRAME.springIdle));
+        sp.glow.setAlpha(0.36);
+      }
+    });
+    if (reducedMotion) return;
+    const ring = scene.add.circle(sp.x, sp.y, 7).setStrokeStyle(2, THEME.cyanBright, 1).setDepth(20);
+    fxList.push({ obj: ring, vx: 0, vy: -24, life: 0, maxLife: 280, grow: 2.6 });
+    addSparkBurst(sp.x, sp.y - 4, THEME.yellow, 8, 95);
+  }
+
+  function triggerPrtsCoreScareFx() {
+    if (prtsCoreTag) {
+      prtsCoreTag.setText('OVERRIDE // FOUND YOU').setColor('#ffffff');
+    }
+    if (!reducedMotion) {
+      scene.cameras.main.shake(420, 0.011);
+      scene.cameras.main.flash(180, 180, 20, 42);
+    }
+    if (prtsCoreOrb) {
+      addSparkBurst(prtsCoreOrb.x, prtsCoreOrb.y, THEME.hazard, 18, 120);
     }
   }
 
@@ -959,7 +1277,6 @@ export function drawScene(
     fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: 420, grow: 3.6 });
     addSparkBurst(elysiumPos.x, elysiumPos.y, THEME.cyanBright, 14, 115);
 
-    // 极境断绳翻身落地后一路向右上方疾跑溜走并淡出
     if (elysiumSprite) {
       elysiumSprite.setFlipX(false);
       for (let i = 0; i < 3; i += 1) {
@@ -1009,7 +1326,6 @@ export function drawScene(
     addSparkBurst(thornsPos.x, thornsPos.y, THEME.yellow, 14, 110);
     addSparkBurst(thornsPos.x, thornsPos.y, THEME.thornsPurple, 10, 95);
 
-    // 棘刺留下一记液态金剑气残影后潇洒纵身离场
     if (thornsSprite) {
       for (let i = 0; i < 3; i += 1) {
         const ghost = scene.add.sprite(thornsPos.x + i * 26, thornsPos.y + 28 - i * 24, NPC_SHEET_KEY, 4)
@@ -1033,7 +1349,7 @@ export function drawScene(
   }
 
   function spawnClosureGiftFx() {
-    if (closureTag) closureTag.setText('GEAR ISSUED // 冲刺与护盾已配发').setColor('#4ade80');
+    if (closureTag) closureTag.setText('SHOP OPEN // 可露希尔采购部').setColor('#4ade80');
     if (reducedMotion || !level.closure) return;
     const ring = scene.add.circle(closurePos.x, closurePos.y, 12).setStrokeStyle(2.5, THEME.closureRed, 1).setDepth(20);
     fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: 440, grow: 3.8 });
@@ -1068,13 +1384,25 @@ export function drawScene(
     addSparkBurst(cp.x, cp.y, THEME.green, 10, 85);
   }
 
-  function collectPickupVisual(kind: 'sanity' | 'shield' | 'originite', index: number) {
-    const list = kind === 'sanity' ? sanityPickups : kind === 'shield' ? shieldPickups : originitePickups;
+  function collectPickupVisual(kind: 'sanity' | 'shield' | 'originite' | 'lmd', index: number) {
+    const list = kind === 'sanity'
+      ? sanityPickups
+      : kind === 'shield'
+        ? shieldPickups
+        : kind === 'originite'
+          ? originitePickups
+          : lmdPickups;
     const item = list[index];
     if (!item) return;
     item.sprite.setVisible(false);
     item.glow.setVisible(false);
-    const color = kind === 'sanity' ? THEME.orange : kind === 'shield' ? THEME.shieldCyan : THEME.yellow;
+    const color = kind === 'sanity'
+      ? THEME.orange
+      : kind === 'shield'
+        ? THEME.shieldCyan
+        : kind === 'originite'
+          ? THEME.yellow
+          : THEME.cyanBright;
     addSparkBurst(item.sprite.x, item.sprite.y, color, 10, 90);
   }
 
@@ -1093,12 +1421,15 @@ export function drawScene(
     }
     if (closureTag) {
       closureTag
-        .setText(state.metClosure ? 'GEAR ISSUED // 冲刺与护盾已配发' : 'WORKSHOP // 可露希尔')
+        .setText(state.metClosure ? 'SHOP OPEN // 可露希尔采购部' : 'WORKSHOP // 可露希尔')
         .setColor(state.metClosure ? '#4ade80' : '#fb7185');
     }
     if (fakeDocSprite && fakeDocTag && state.hitFakeGoal) {
       fakeDocSprite.setFrame(7);
       fakeDocTag.setText('PRANK // 博士纸板立牌!').setColor('#fb7185');
+    }
+    if (prtsCoreTag && state.discoveredPrtsCore) {
+      prtsCoreTag.setText('OVERRIDE // WATCHING').setColor('#ff8a95');
     }
     checkpointVisuals.forEach((cp, idx) => {
       if (state.activatedCheckpoints.has(idx)) {
@@ -1122,6 +1453,11 @@ export function drawScene(
       item.sprite.setVisible(!taken);
       item.glow.setVisible(!taken);
     });
+    lmdPickups.forEach((item, idx) => {
+      const taken = state.collectedLmd.has(idx);
+      item.sprite.setVisible(!taken);
+      item.glow.setVisible(!taken);
+    });
   }
 
   return {
@@ -1129,11 +1465,17 @@ export function drawScene(
     decoys,
     invisibles,
     fallingTraps,
+    movingPlatforms,
     sanityPickups,
     shieldPickups,
     originitePickups,
+    lmdPickups,
     updatePlayer,
     updateCameraEffects,
+    updateSecretWallProximity,
+    setClosurePromptVisible,
+    triggerSpringFx,
+    triggerPrtsCoreScareFx,
     spawnLandDust,
     spawnDoubleJumpFx,
     spawnDashFx,

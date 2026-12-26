@@ -10,14 +10,17 @@ export const TEX = {
   lampCone: 'm3-lamp-cone',
   sunBeam: 'm3-sun-beam',
   windStreak: 'm3-wind-streak',
+  updraftStream: 'm3-updraft-stream',
+  prtsCoreOrb: 'm3-prts-core-orb',
   glowOrb: 'm3-glow-orb',
   dust: 'm3-dust',
   spark: 'm3-spark',
 } as const;
 
 /**
- * 瓦片纹理帧索引（16×16 网格，单行 14 格）。
- * 按邻接关系自动拼出带受光顶边、铆钉、警示纹、猫里奥隐形砖、坠落陷阱与 PRTS 检查点。
+ * 瓦片纹理帧索引（16×16 网格，单行 25 格）。
+ * 按邻接关系自动拼出带受光顶边、铆钉、警示纹、猫里奥隐形砖、坠落陷阱、检查点、
+ * 以及藤蔓/舰桥缆网、蒸汽气流口、气压跳板、工业输送带、移动吊台与隐藏墙体。
  */
 export const TILE_FRAME = {
   deckTopMid: 0,
@@ -34,7 +37,20 @@ export const TILE_FRAME = {
   fallingTrap: 11,
   checkpointOff: 12,
   checkpointOn: 13,
+  vineGreen: 14,
+  vineRigging: 15,
+  updraftVent: 16,
+  springIdle: 17,
+  springBoost: 18,
+  conveyorRightA: 19,
+  conveyorRightB: 20,
+  conveyorLeftA: 21,
+  conveyorLeftB: 22,
+  movingPlatform: 23,
+  secretWall: 24,
 } as const;
+
+export const TILE_FRAME_COUNT = 25;
 
 function createCanvasTexture(
   scene: Phaser.Scene,
@@ -203,8 +219,8 @@ export function ensureM3PixelTextures(scene: Phaser.Scene) {
     drawChain(610, 88);
   });
 
-  // L4：16×16 罗德岛工业半像素瓦片集（14 帧横向条带 = 224×16）
-  createCanvasTexture(scene, TEX.tiles, 224, 16, (ctx) => {
+  // L4：16×16 罗德岛工业半像素瓦片集（25 帧横向条带 = 400×16）
+  createCanvasTexture(scene, TEX.tiles, TILE_FRAME_COUNT * 16, 16, (ctx) => {
     const drawBaseBlock = (ox: number) => {
       ctx.fillStyle = '#253340';
       ctx.fillRect(ox, 0, 16, 16);
@@ -399,6 +415,202 @@ export function ensureM3PixelTextures(scene: Phaser.Scene) {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(ox + 7, 3, 2, 3);
     }
+
+    // Frame 14: 温室可攀爬生态藤蔓（翡翠藤条 + 发光小叶与花苞）
+    {
+      const ox = 14 * 16;
+      ctx.fillStyle = '#0d2e1f';
+      ctx.fillRect(ox + 6, 0, 4, 16);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(ox + 7, 0, 2, 16);
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(ox + 3, 2, 4, 3);
+      ctx.fillRect(ox + 9, 7, 4, 3);
+      ctx.fillRect(ox + 4, 12, 3, 3);
+      ctx.fillStyle = '#86efac';
+      ctx.fillRect(ox + 4, 2, 2, 2);
+      ctx.fillRect(ox + 10, 7, 2, 2);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(ox + 11, 8, 1, 1);
+      ctx.fillRect(ox + 4, 13, 1, 1);
+    }
+
+    // Frame 15: 露天甲板可攀爬缆绳网（钢索编织）
+    {
+      const ox = 15 * 16;
+      ctx.fillStyle = '#182430';
+      ctx.fillRect(ox + 4, 0, 2, 16);
+      ctx.fillRect(ox + 10, 0, 2, 16);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(ox + 4, 0, 1, 16);
+      ctx.fillRect(ox + 10, 0, 1, 16);
+      ctx.fillStyle = '#f5b82e';
+      for (const ry of [3, 8, 13]) {
+        ctx.fillRect(ox + 4, ry, 8, 2);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(ox + 5, ry, 6, 1);
+        ctx.fillStyle = '#f5b82e';
+      }
+    }
+
+    // Frame 16: 蒸汽增压管道喷口（重工业黄黑管道 + 发光栅格）
+    {
+      const ox = 16 * 16;
+      ctx.fillStyle = '#0d151d';
+      ctx.fillRect(ox + 1, 3, 14, 13);
+      ctx.fillStyle = '#334657';
+      ctx.fillRect(ox + 2, 5, 12, 10);
+      ctx.fillStyle = '#ffd802';
+      ctx.fillRect(ox + 2, 12, 4, 2);
+      ctx.fillRect(ox + 10, 12, 4, 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(ox + 2, 3, 12, 2);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(ox + 4, 2, 3, 2);
+      ctx.fillRect(ox + 9, 2, 3, 2);
+    }
+
+    // Frame 17: 气压弹力跳板（待机态）
+    {
+      const ox = 17 * 16;
+      ctx.fillStyle = '#0c1218';
+      ctx.fillRect(ox + 1, 11, 14, 5);
+      ctx.fillStyle = '#3b4e60';
+      ctx.fillRect(ox + 3, 12, 10, 3);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(ox + 4, 8, 2, 4);
+      ctx.fillRect(ox + 10, 8, 2, 4);
+      ctx.fillStyle = '#0098dc';
+      ctx.fillRect(ox + 1, 6, 14, 3);
+      ctx.fillStyle = '#ffd802';
+      ctx.fillRect(ox + 3, 5, 10, 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ox + 5, 5, 6, 1);
+    }
+
+    // Frame 18: 气压弹力跳板（弹出态）
+    {
+      const ox = 18 * 16;
+      ctx.fillStyle = '#0c1218';
+      ctx.fillRect(ox + 1, 11, 14, 5);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(ox + 4, 4, 2, 8);
+      ctx.fillRect(ox + 10, 4, 2, 8);
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillRect(ox + 1, 1, 14, 4);
+      ctx.fillStyle = '#ffd802';
+      ctx.fillRect(ox + 2, 0, 12, 2);
+    }
+
+    // Frame 19..22: 工业物流输送带（右行 A/B 帧 & 左行 A/B 帧）
+    const drawConveyor = (ox: number, dir: 1 | -1, phase: number) => {
+      drawBaseBlock(ox);
+      ctx.fillStyle = '#111922';
+      ctx.fillRect(ox, 0, 16, 6);
+      ctx.fillStyle = '#263848';
+      ctx.fillRect(ox, 1, 16, 4);
+      ctx.fillStyle = '#ffd802';
+      const shift = dir === 1 ? phase * 4 : (1 - phase) * 4;
+      for (let bx = -4; bx < 20; bx += 8) {
+        const px = bx + shift;
+        if (dir === 1) {
+          ctx.fillRect(ox + Math.max(0, px), 1, 3, 1);
+          ctx.fillRect(ox + Math.max(0, px + 1), 2, 3, 2);
+          ctx.fillRect(ox + Math.max(0, px), 4, 3, 1);
+        } else {
+          ctx.fillRect(ox + Math.max(0, px + 1), 1, 3, 1);
+          ctx.fillRect(ox + Math.max(0, px), 2, 3, 2);
+          ctx.fillRect(ox + Math.max(0, px + 1), 4, 3, 1);
+        }
+      }
+      ctx.fillStyle = '#0098dc';
+      ctx.fillRect(ox, 5, 16, 1);
+    };
+    drawConveyor(19 * 16, 1, 0);
+    drawConveyor(20 * 16, 1, 1);
+    drawConveyor(21 * 16, -1, 0);
+    drawConveyor(22 * 16, -1, 1);
+
+    // Frame 23: 轨道移动工业吊台
+    {
+      const ox = 23 * 16;
+      ctx.fillStyle = '#0a1017';
+      ctx.fillRect(ox, 0, 16, 10);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(ox, 0, 16, 2);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(ox + 2, 0, 12, 1);
+      ctx.fillStyle = '#2b3d4f';
+      ctx.fillRect(ox, 2, 16, 6);
+      ctx.fillStyle = '#ffd802';
+      ctx.fillRect(ox + 2, 4, 4, 2);
+      ctx.fillRect(ox + 10, 4, 4, 2);
+      ctx.fillStyle = '#0f1720';
+      ctx.fillRect(ox, 8, 16, 2);
+    }
+
+    // Frame 24: 隐藏通道伪装裂缝墙（微妙红/青信号噪点）
+    {
+      const ox = 24 * 16;
+      drawBaseBlock(ox);
+      ctx.fillStyle = '#0a0f15';
+      ctx.fillRect(ox + 6, 1, 2, 6);
+      ctx.fillRect(ox + 8, 6, 2, 5);
+      ctx.fillRect(ox + 5, 10, 3, 5);
+      ctx.fillStyle = '#d93848';
+      ctx.fillRect(ox + 7, 3, 1, 2);
+      ctx.fillRect(ox + 8, 9, 1, 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(ox + 6, 12, 1, 2);
+    }
+  });
+
+  // 上升蒸汽/花粉气流柱贴图（16×144 柔和竖条纹）
+  createCanvasTexture(scene, TEX.updraftStream, 16, 144, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, h, 0, 0);
+    grad.addColorStop(0, 'rgba(224, 247, 255, 0.55)');
+    grad.addColorStop(0.5, 'rgba(125, 211, 252, 0.28)');
+    grad.addColorStop(1, 'rgba(125, 211, 252, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(1, 0, w - 2, h);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+    for (let y = 6; y < h; y += 18) {
+      ctx.fillRect(4, y, 2, 8);
+      ctx.fillRect(10, (y + 9) % h, 2, 7);
+    }
+  });
+
+  // PRTS 核心悬浮棱晶贴图（48×64）
+  createCanvasTexture(scene, TEX.prtsCoreOrb, 48, 64, (ctx, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    ctx.fillStyle = '#0b0912';
+    ctx.beginPath();
+    ctx.moveTo(cx, 4);
+    ctx.lineTo(w - 6, cy);
+    ctx.lineTo(cx, h - 4);
+    ctx.lineTo(6, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#d93848';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#1b1020';
+    ctx.beginPath();
+    ctx.moveTo(cx, 13);
+    ctx.lineTo(w - 13, cy);
+    ctx.lineTo(cx, h - 13);
+    ctx.lineTo(13, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f8d7e6';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 8);
+    ctx.lineTo(cx + 8, cy);
+    ctx.lineTo(cx, cy + 8);
+    ctx.lineTo(cx - 8, cy);
+    ctx.closePath();
+    ctx.fill();
   });
 
   // 体积工业灯光锥（Zone 0 / Zone 1）

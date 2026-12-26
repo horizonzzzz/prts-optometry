@@ -35,6 +35,9 @@
 .m3-viewport--sunlit {
   background: linear-gradient(180deg, #2b6ea6 0%, #5ea4d4 52%, #1a2d3f 100%);
 }
+.m3-viewport--core {
+  background: radial-gradient(circle at 50% 45%, #1c0912, #050609 70%);
+}
 .m3-canvas canvas { display: block; image-rendering: pixelated; }
 
 // 斜切角工业按钮
@@ -264,6 +267,16 @@
   background: #1f1907cc;
   color: var(--m3-yellow);
 }
+.m3-chip--lmd {
+  border-color: #38bdf873;
+  background: #0a2033d4;
+  color: #bae6fd;
+}
+.m3-chip--boots {
+  border-color: #4ade8073;
+  background: #0d2b1ed4;
+  color: #86efac;
+}
 .m3-chip--boost {
   border-color: #4ade8073;
   background: linear-gradient(90deg, #0098dc33, #4ade8026);
@@ -335,6 +348,7 @@
 .m3-comms--doctor { --speaker: #7DD3FC; }
 .m3-comms--prts { --speaker: #FFD802; }
 .m3-comms--closure { --speaker: #FB7185; }
+.m3-comms--priestess { --speaker: #D93848; background: #14070ce8; }
 .m3-comms__tag {
   color: var(--speaker);
   font-size: 10px;
@@ -377,6 +391,179 @@
   -webkit-user-select: none;
 }
 .m3-controls--move { left: max(20px, env(safe-area-inset-left)); }
+.m3-controls--climb {
+  left: max(20px, env(safe-area-inset-left));
+  bottom: max(104px, calc(env(safe-area-inset-bottom) + 86px));
+}
+.m3-control--climb {
+  width: clamp(46px, 7vw, 58px);
+  height: clamp(46px, 7vw, 58px);
+  border-color: #4ade80a6;
+  color: var(--m3-green);
+  font-size: 18px;
+}
+.m3-shop-trigger {
+  position: absolute;
+  z-index: 4;
+  bottom: max(106px, calc(env(safe-area-inset-bottom) + 88px));
+  right: max(20px, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid #fb7185cc;
+  border-left: 3px solid var(--m3-yellow);
+  background: linear-gradient(135deg, #2b101ce8, #121a22eb);
+  color: var(--m3-yellow);
+  font: 700 13px/1 Bender, 'Source Han Sans SC', sans-serif;
+  letter-spacing: .06em;
+  cursor: pointer;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  box-shadow: 0 6px 22px #f43f5e44;
+  animation: m3-boost-pulse 1.8s ease-in-out infinite;
+}
+.m3-shop-trigger__avatar {
+  width: 30px;
+  height: 30px;
+  object-fit: cover;
+  image-rendering: pixelated;
+  border: 1px solid var(--m3-rose);
+}
+
+// 可露希尔采购部商店弹窗
+.m3-shop-modal { z-index: 6; }
+.m3-shop-modal__panel {
+  width: min(680px, 95vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  gap: 12px;
+  padding: 16px 20px;
+  border-top-color: var(--m3-rose);
+  text-align: left;
+}
+.m3-shop-modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.m3-shop-modal__keeper { display: flex; align-items: center; gap: 12px; }
+.m3-shop-modal__portrait {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  image-rendering: pixelated;
+  border: 1px solid var(--m3-rose);
+  background: #0b1016;
+  flex: none;
+}
+.m3-shop-modal__keeper h2 { font-size: clamp(16px, 2.4vw, 22px); margin-top: 2px; }
+.m3-shop-modal__quip { margin-top: 4px !important; color: #fecdd3 !important; font-size: 12px !important; line-height: 1.45 !important; }
+.m3-shop-modal__right { display: flex; align-items: center; gap: 10px; }
+.m3-shop-modal__balance { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.m3-shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+.m3-shop-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--m3-line);
+  border-left: 2px solid var(--m3-rose);
+  background: #0d141ce8;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+.m3-shop-card--owned { border-left-color: var(--m3-green); opacity: .78; }
+.m3-shop-card__top { display: flex; align-items: center; gap: 8px; }
+.m3-shop-card__icon {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  flex: none;
+}
+.m3-shop-card__title { display: flex; flex-direction: column; gap: 1px; }
+.m3-shop-card__code { color: var(--m3-dim); font-size: 9px; letter-spacing: .12em; }
+.m3-shop-card__title strong { font-size: 13px; color: var(--m3-white); }
+.m3-shop-card__desc { margin: 0; font-size: 11px !important; line-height: 1.5 !important; color: var(--m3-dim) !important; }
+.m3-shop-card__btn {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid var(--m3-line);
+  background: #17212c;
+  color: var(--m3-dim);
+  font: 700 11px/1 Bender, 'Source Han Sans SC', sans-serif;
+  letter-spacing: .06em;
+  cursor: not-allowed;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+.m3-shop-card__btn--ready {
+  border-color: var(--m3-yellow);
+  background: var(--m3-yellow);
+  color: #0b1016;
+  cursor: pointer;
+}
+.m3-shop-card__btn--ready:hover { filter: brightness(1.1); }
+
+// 普瑞赛斯 PRTS 核心微恐闪现彩蛋层
+.m3-priestess-scare {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  background: #040307ec;
+  pointer-events: none;
+  animation: m3-scare-flash 1.5s ease-out forwards;
+}
+.m3-priestess-scare__img {
+  width: min(86%, 680px);
+  max-height: 78%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 28px #d93848aa);
+  animation: m3-scare-jitter .14s steps(2) 6;
+}
+.m3-priestess-scare__caption {
+  position: absolute;
+  bottom: 12%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-shadow: 0 0 12px #d93848;
+}
+.m3-priestess-scare__caption span {
+  color: #ff8a95;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .24em;
+}
+.m3-priestess-scare__caption strong {
+  color: #ffffff;
+  font-size: clamp(18px, 3vw, 28px);
+  letter-spacing: .16em;
+}
+@keyframes m3-scare-flash {
+  0% { opacity: 0; background: #000000; }
+  8% { opacity: 1; background: #1a040ae8; }
+  16% { opacity: .94; background: #040307ec; }
+  80% { opacity: .92; }
+  100% { opacity: 0; }
+}
+@keyframes m3-scare-jitter {
+  0% { transform: translate(-4px, 2px) scale(1.03); }
+  50% { transform: translate(5px, -2px) scale(1.06); }
+  100% { transform: translate(0, 0) scale(1.04); }
+}
 .m3-controls--jump { right: max(20px, env(safe-area-inset-right)); }
 .m3-control {
   display: grid;
@@ -493,6 +680,7 @@
 }
 .m3-badge--on { border-color: #4ade8066; background: #4ade801f; color: var(--m3-green); }
 .m3-badge--prank { border-color: #fb718588; background: #f43f5e26; color: #fda4af; }
+.m3-badge--core { border-color: #d93848aa; background: #2e0a15cc; color: #ff8a95; }
 .m3-action {
   min-height: 48px;
   margin-top: 2px;
@@ -552,7 +740,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .m3-chip--boost, .m3-hp--low, .m3-comms, .m3-map-player { animation: none; }
+  .m3-chip--boost, .m3-hp--low, .m3-comms, .m3-map-player, .m3-shop-trigger, .m3-priestess-scare__img { animation: none; }
 }
 .m3-instructions {
   position: absolute;
