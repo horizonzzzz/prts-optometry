@@ -1,22 +1,27 @@
 # AI 素材记录
 
-每张进入仓库的 AI 生成图片在此登记。草稿放在 `assets/ai/_drafts/`，已被 `.gitignore` 忽略，不提交。
+每张进入仓库的 AI 生成与二次加工素材在此登记。草稿与官方原始参考放在 `assets/ai/_drafts/`，已被 `.gitignore` 忽略，不提交。
 
 ## 生成与 3D 渲染素材
 
 | 文件 | 工具 / 模型 | 来源说明 | 生成日期 | 备注 |
 |---|---|---|---|---|
-| `assets/m3/m3-cat-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照官方 Mon3tr 黑绿结晶配色 + 社区黑猫 meme 渲染 | 2026-12-26 | 48×48×27 帧，8 组动作 |
+| `assets/m3/m3-cat-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照官方四格漫画黑猫 Mon3tr 形象重制为四脚着地奔跑/跳跃姿态 | 2026-12-26 | 48×48×27 帧，8 组动作，1px 描边 |
 | `assets/m3/npcs-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照 PRTS 官方立绘校准的极境/棘刺/博士半像素角色帧 | 2026-12-26 | 64×64×12 帧，3 组角色 |
+| `assets/m3/npcs-extra-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照 PRTS 可露希尔立绘（含蝠翼无人机）及纸板假博士立牌渲染 | 2026-12-26 | 64×64×8 帧，2 组角色 |
+| `assets/m3/bg-rhodes-interior.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 罗德岛走廊与下层甲板立绘生成的舰体舱廊内景视差层 | 2026-12-26 | 768×432，64 色锁色 |
 | `assets/m3/bg-rhodes-far.png` | Antigravity Nano Banana + Pillow 像素化 | 罗德岛远景舰桥与龙门吊半像素无缝视差层 | 2026-12-26 | 768×432，64 色锁色 |
 | `assets/m3/bg-rhodes-mid.png` | Antigravity Nano Banana + Pillow 像素化 | 罗德岛中景货舱立柱与体积光半像素无缝视差层 | 2026-12-26 | 768×272 RGBA，顶部渐隐 |
-| `assets/m3/recall-kaltsit.png` | Antigravity Nano Banana（参考 PRTS 凯尔希/Mon3tr 立绘） | 凯尔希拎猫 M3 回收半像素插画 | 2026-12-26 | 384×288，128 色锁色 |
-| `assets/m3/portrait-*.png` | Antigravity Nano Banana（参考 PRTS 极境/棘刺/凯尔希/博士立绘） | 4 张 PRTS 通讯条半像素干员头像 | 2026-12-26 | 96×96 × 4 张，96 色锁色 |
+| `assets/m3/bg-rhodes-sun-far.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 罗德岛上层甲板与停机坪立绘生成的露天阳光甲板远景 | 2026-12-26 | 768×432，72 色锁色 |
+| `assets/m3/recall-kaltsit.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 凯尔希立绘与官方四格漫画哭唧唧黑猫 Mon3tr 重绘的纯半像素拎猫回收画面 | 2026-12-26 | 384×288（192×144 整数 2×），96 色锁色 |
+| `assets/m3/portrait-*.png` | Antigravity Nano Banana（参考 PRTS 官方立绘） | 5 张 PRTS 通讯条半像素干员头像（极境/棘刺/凯尔希/博士/可露希尔） | 2026-12-26 | 96×96 × 5 张，96 色锁色 |
 
-## 网上素材
+## 网上素材（官方 PRTS Wiki 同人非商用引用）
 
-从网上取得并进入仓库的素材在此登记许可与来源；未确认许可的素材不要入库。
+从 PRTS Wiki 取得并经半像素降采样与描边处理后入库的官方道具图标，仅用于非商用明日方舟同人体验：
 
-| 文件 | 来源 | 许可 | 下载日期 |
+| 文件 | 来源 | 许可 / 性质 | 下载日期 |
 |---|---|---|---|
-| — | — | — | — |
+| `assets/m3/item-sanity.png` | PRTS Wiki `道具_应急理智顶液.png` (`https://media.prts.wiki/4/47/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
+| `assets/m3/item-device.png` | PRTS Wiki `道具_全新装置.png` (`https://media.prts.wiki/3/31/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
+| `assets/m3/item-originite.png` | PRTS Wiki `道具_至纯源石.png` (`https://media.prts.wiki/8/8a/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
