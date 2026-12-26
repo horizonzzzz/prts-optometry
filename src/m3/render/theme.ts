@@ -1,13 +1,20 @@
 /**
  * 明日方舟工业战术 × 半像素类银河恶魔城（Dead Cells 质感）配色表。
- * 与 docs/m3-art/style-bible.md 保持一致。
+ * 覆盖三段场景：舰体舱廊（冷暗工业）、工程部机库（青金科技）、露天阳光甲板（晴空暖金）。
  */
 export const THEME = Object.freeze({
-  // 远空与深景工业冷调
+  // 远空与深景工业冷调（Zone 0 / Zone 1）
   skyTop: 0x070b11,
   skyMid: 0x0e1621,
   skyLow: 0x1a2736,
   horizonGlow: 0x264359,
+
+  // 露天阳光甲板色板（Zone 2）
+  sunSkyTop: 0x2d7ab8,
+  sunSkyLow: 0x8fd3f4,
+  sunGold: 0xffe28a,
+  sunBeam: 0xfff3c4,
+  windStreak: 0xe0f7ff,
 
   // 视差背景分层（由远及近，低对比冷灰蓝）
   cloud: 0x1b2b3a,
@@ -38,6 +45,8 @@ export const THEME = Object.freeze({
   hazard: 0xd93848,
   hazardGlow: 0xff5a6a,
   green: 0x4ade80,
+  closureRed: 0xf43f5e,
+  shieldCyan: 0x22d3ee,
   thornsPurple: 0xa855f7,
   thornsGlow: 0xe9d5ff,
 

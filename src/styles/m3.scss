@@ -7,6 +7,7 @@
   --m3-sky: #38BDF8;
   --m3-yellow: #FFD802;
   --m3-red: #D93848;
+  --m3-rose: #FB7185;
   --m3-green: #4ADE80;
   --m3-purple: #A855F7;
   --m3-white: #EDF2F1;
@@ -29,6 +30,10 @@
   background:
     repeating-linear-gradient(0deg, #ffffff05 0 1px, transparent 1px 4px),
     linear-gradient(160deg, #0e1720, #0B1016 55%, #0a1118);
+  transition: background .45s ease;
+}
+.m3-viewport--sunlit {
+  background: linear-gradient(180deg, #2b6ea6 0%, #5ea4d4 52%, #1a2d3f 100%);
 }
 .m3-canvas canvas { display: block; image-rendering: pixelated; }
 
@@ -63,31 +68,35 @@
   position: absolute;
   top: 48px;
   left: 0;
-  width: 272px;
+  width: 288px;
   padding: 14px 16px;
   border: 1px solid var(--m3-line);
   border-top: 2px solid var(--m3-cyan);
   background: #101821f5;
   color: var(--m3-white);
-  font: 500 13px/1.9 'Source Han Sans SC', var(--sans, sans-serif);
+  font: 500 13px/1.85 'Source Han Sans SC', var(--sans, sans-serif);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
   box-shadow: 0 12px 28px #00000080;
 }
 
-// 右上角战术 HUD
+// 右上角战术 HUD（区域遥测 + 生命/护盾/源石 + 能力芯片）
 .m3-location {
   position: absolute;
-  top: max(14px, env(safe-area-inset-top));
-  right: max(16px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
   display: grid;
   justify-items: end;
-  gap: 3px;
-  padding: 8px 12px 9px 16px;
+  gap: 4px;
+  padding: 8px 12px 9px 18px;
   border-right: 2px solid var(--m3-cyan);
-  background: linear-gradient(90deg, transparent, #0b1016d9 28%);
+  background: linear-gradient(90deg, transparent, #0b1016df 26%);
   text-align: right;
   pointer-events: none;
   text-shadow: 0 1px 2px #000000cc;
+}
+.m3-viewport--sunlit .m3-location {
+  border-right-color: var(--m3-yellow);
+  background: linear-gradient(90deg, transparent, #0b1420cc 22%);
 }
 .m3-location__eyebrow {
   color: var(--m3-sky);
@@ -96,11 +105,62 @@
   letter-spacing: .16em;
   text-transform: uppercase;
 }
-.m3-location strong { font-size: clamp(15px, 2.3vw, 22px); letter-spacing: .04em; }
+.m3-location strong { font-size: clamp(14px, 2.2vw, 20px); letter-spacing: .04em; }
+
+.m3-vitals {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.m3-vitals__icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.m3-hp {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid #4ade8059;
+  background: #0b1016d4;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+.m3-hp--low {
+  border-color: #d93848b3;
+  animation: m3-boost-pulse 1.1s ease-in-out infinite;
+}
+.m3-hp__pips {
+  display: inline-flex;
+  gap: 3px;
+}
+.m3-hp__pip {
+  display: block;
+  width: 12px;
+  height: 8px;
+  border: 1px solid #4ade8073;
+  background: #121c24;
+  transform: skewX(-16deg);
+}
+.m3-hp__pip--on {
+  background: var(--m3-green);
+  box-shadow: 0 0 6px #4ade8088;
+}
+.m3-hp--low .m3-hp__pip--on {
+  border-color: #ff6b7a;
+  background: var(--m3-red);
+  box-shadow: 0 0 8px #d93848cc;
+}
+
 .m3-location__meta { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
 .m3-chip {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   min-height: 20px;
   padding: 2px 9px;
   border: 1px solid #38bdf84d;
@@ -108,14 +168,39 @@
   color: var(--m3-sky);
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: .1em;
+  letter-spacing: .09em;
   clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+.m3-chip--shield {
+  border-color: #22d3ee88;
+  background: #083344cc;
+  color: #67e8f9;
+}
+.m3-chip--originite {
+  border-color: #ffd80266;
+  background: #1f1907cc;
+  color: var(--m3-yellow);
 }
 .m3-chip--boost {
   border-color: #4ade8073;
   background: linear-gradient(90deg, #0098dc33, #4ade8026);
   color: var(--m3-green);
   animation: m3-boost-pulse 2.4s ease-in-out infinite;
+}
+.m3-chip--dash {
+  border-color: #fb718566;
+  background: #231018cc;
+  color: #fda4af;
+}
+.m3-chip--ready {
+  border-color: #fb7185cc;
+  background: linear-gradient(90deg, #f43f5e44, #f5b82e33);
+  color: #ffe4e6;
+}
+.m3-chip--wind {
+  border-color: #bae6fd99;
+  background: #0c2b40d9;
+  color: #e0f2fe;
 }
 @keyframes m3-boost-pulse {
   50% { filter: brightness(1.35); }
@@ -135,7 +220,7 @@
   width: min(560px, calc(100% - 32px));
   padding: 7px 16px 8px 10px;
   border-left: 3px solid var(--speaker);
-  background: #0b1016d4;
+  background: #0b1016d9;
   backdrop-filter: blur(6px);
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
   pointer-events: none;
@@ -161,6 +246,7 @@
 .m3-comms--kaltsit { --speaker: #4ADE80; }
 .m3-comms--doctor { --speaker: #7DD3FC; }
 .m3-comms--prts { --speaker: #FFD802; }
+.m3-comms--closure { --speaker: #FB7185; }
 .m3-comms__tag {
   color: var(--speaker);
   font-size: 10px;
@@ -191,7 +277,7 @@
   clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
 }
 
-// 触控留在安全区内；键鼠设备仍可通过键盘或辅助技术激活按钮。
+// 触控留在安全区内
 .m3-controls {
   position: absolute;
   z-index: 2;
@@ -226,11 +312,18 @@
   color: var(--m3-yellow);
   font: 700 15px/1.1 Bender, 'Source Han Sans SC', sans-serif;
 }
+.m3-control--dash {
+  border-color: #fb7185b8;
+  background: linear-gradient(135deg, #f43f5e3b, #121a22c9 55%);
+  color: #fecdd3;
+  font: 700 14px/1.1 Bender, 'Source Han Sans SC', sans-serif;
+}
+.m3-control--cooling { opacity: .55; filter: saturate(.5); }
 .m3-control:active { background: #0098dc4d; color: #fff; box-shadow: inset 0 0 18px #38bdf866; }
 .m3-control:disabled { opacity: .28; cursor: default; }
 .m3-page :is(button, a, summary):focus-visible { outline: 2px solid var(--m3-sky); outline-offset: 3px; }
 @media (hover: hover) and (pointer: fine) {
-  .m3-controls { opacity: .34; }
+  .m3-controls { opacity: .38; }
   .m3-controls:hover, .m3-controls:focus-within { opacity: 1; }
   .m3-tool:hover, .m3-help summary:hover { background: #1d2c3ae6; border-left-color: var(--m3-sky); }
 }
@@ -267,6 +360,7 @@
 .m3-overlay h2 { font-size: clamp(22px, 3.6vw, 34px); color: var(--m3-white); letter-spacing: .04em; }
 .m3-overlay p { font-size: 14px; line-height: 1.7; color: var(--m3-white); }
 .m3-overlay__sub { color: var(--m3-dim); font-size: 13px; }
+.m3-overlay__actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .m3-eyebrow {
   color: var(--m3-yellow);
   font-size: 11px;
@@ -275,8 +369,9 @@
   text-transform: uppercase;
 }
 .m3-recall-image {
-  width: min(52%, 300px);
+  width: min(62%, 340px);
   max-height: 46vh;
+  aspect-ratio: 4 / 3;
   object-fit: contain;
   image-rendering: pixelated;
   border: 1px solid #38bdf84d;
@@ -285,8 +380,10 @@
 }
 .m3-result {
   display: flex;
-  gap: 20px;
+  gap: 18px;
   align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: center;
   padding: 8px 16px;
   border: 1px solid var(--m3-line);
   background: #0b101680;
@@ -307,18 +404,24 @@
   clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
 }
 .m3-badge--on { border-color: #4ade8066; background: #4ade801f; color: var(--m3-green); }
+.m3-badge--prank { border-color: #fb718588; background: #f43f5e26; color: #fda4af; }
 .m3-action {
   min-height: 48px;
   margin-top: 2px;
-  padding: 12px 44px;
+  padding: 12px 36px;
   border: 0;
   background: var(--m3-yellow);
   color: #0B1016;
-  font: 700 16px/1 Bender, 'Source Han Sans SC', sans-serif;
+  font: 700 15px/1 Bender, 'Source Han Sans SC', sans-serif;
   letter-spacing: .08em;
   cursor: pointer;
   clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
   transition: filter .12s, transform .12s;
+}
+.m3-action--ghost {
+  border: 1px solid var(--m3-line);
+  background: #121a22e6;
+  color: var(--m3-white);
 }
 .m3-action:hover { filter: brightness(1.12); }
 .m3-action:active { transform: translateY(2px); filter: brightness(.92); }
@@ -361,7 +464,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .m3-chip--boost, .m3-comms { animation: none; }
+  .m3-chip--boost, .m3-hp--low, .m3-comms { animation: none; }
 }
 .m3-instructions {
   position: absolute;

@@ -3,11 +3,15 @@ import { Link } from 'react-router-dom';
 import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
 import type { StoryLine } from '../m3/core/story';
-import portraitDoctor from '../../assets/m3/portrait-doctor.png';
-import portraitElysium from '../../assets/m3/portrait-elysium.png';
-import portraitKaltsit from '../../assets/m3/portrait-kaltsit.png';
-import portraitThorns from '../../assets/m3/portrait-thorns.png';
-import recallImage from '../../assets/m3/recall-kaltsit.png';
+import itemDeviceIcon from '../../assets/m3/item-device.png?inline';
+import itemOriginiteIcon from '../../assets/m3/item-originite.png?inline';
+import itemSanityIcon from '../../assets/m3/item-sanity.png?inline';
+import portraitClosure from '../../assets/m3/portrait-closure.png?inline';
+import portraitDoctor from '../../assets/m3/portrait-doctor.png?inline';
+import portraitElysium from '../../assets/m3/portrait-elysium.png?inline';
+import portraitKaltsit from '../../assets/m3/portrait-kaltsit.png?inline';
+import portraitThorns from '../../assets/m3/portrait-thorns.png?inline';
+import recallImage from '../../assets/m3/recall-kaltsit.png?inline';
 import '../styles/m3.scss';
 
 const SPEAKER_CLASS: Record<StoryLine['speaker'], string> = {
@@ -16,6 +20,7 @@ const SPEAKER_CLASS: Record<StoryLine['speaker'], string> = {
   kaltsit: 'm3-comms--kaltsit',
   doctor: 'm3-comms--doctor',
   prts: 'm3-comms--prts',
+  closure: 'm3-comms--closure',
 };
 
 const SPEAKER_PORTRAIT: Partial<Record<StoryLine['speaker'], string>> = {
@@ -23,6 +28,7 @@ const SPEAKER_PORTRAIT: Partial<Record<StoryLine['speaker'], string>> = {
   thorns: portraitThorns,
   kaltsit: portraitKaltsit,
   doctor: portraitDoctor,
+  closure: portraitClosure,
 };
 
 export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
@@ -43,6 +49,8 @@ export default function M3RescuePage() {
   const [error, setError] = useState(false);
   const run = snapshot?.run;
   const activeStory = run?.status === 'playing' ? snapshot?.activeStory : undefined;
+  const dashReady = Boolean(snapshot?.dashReady);
+  const windActive = Boolean(snapshot?.windActive);
   const active = ready && run?.status === 'playing';
   const [displayNotice, setDisplayNotice] = useState('');
 
@@ -112,11 +120,22 @@ export default function M3RescuePage() {
     scene.current?.retry();
     playArea.current?.focus({ preventScroll: true });
   }
+  function restartFromStart() {
+    input.current.clear();
+    if (scene.current?.restartFull) scene.current.restartFull();
+    else scene.current?.retry();
+    playArea.current?.focus({ preventScroll: true });
+  }
+
+  const maxHp = run?.maxHp ?? 3;
+  const hp = run?.hp ?? maxHp;
+  const shield = run?.shield ?? 0;
+  const hasCheckpoint = (run?.checkpointIndex ?? -1) >= 0;
 
   return (
     <main className="m3-page">
       <div className="m3-shell">
-        <section ref={playArea} className="m3-play" tabIndex={0} aria-label="横版跳跃验证场" aria-describedby="m3-instructions"
+        <section ref={playArea} className="m3-play" tabIndex={0} aria-label="横版跳跃营救行动" aria-describedby="m3-instructions"
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) input.current.clear(); }}
           onKeyDown={(event) => {
             const action = KEY_ACTIONS[event.code];
@@ -124,19 +143,45 @@ export default function M3RescuePage() {
             event.preventDefault();
             if (!event.repeat) input.current.set(event.code, action, true);
           }}>
-          <div className="m3-viewport">
+          <div className={`m3-viewport ${run?.zoneIndex === 2 ? 'm3-viewport--sunlit' : ''}`}>
             <div ref={host} className="m3-canvas" aria-hidden="true" />
             <nav className="m3-tools" aria-label="游戏选项">
               <Link to="/index" className="m3-tool" aria-label="返回游戏菜单">‹</Link>
               <button type="button" className="m3-tool" onClick={toggleFullscreen} aria-label="切换全屏">⛶</button>
-              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动<br />空格 / Z / ↑ 跳跃<br />短按低跳，长按高跳<br />救下极境解锁二段跳，与棘刺碰面后冲向舰桥吊臂救下博士。</p></details>
+              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动<br />空格 / Z / ↑ 跳跃（短按低跳，长按高跳）<br />Shift / K / X 工程冲刺（找可露希尔解锁）<br />小心隐形砖、脆板、坠落货梁与假博士立牌；拾取应急理智顶液恢复生命，穿越三区救下真博士！</p></details>
             </nav>
             <div className="m3-location" aria-hidden="true">
               <span className="m3-location__eyebrow">RHODES ISLAND // PRTS-M3</span>
-              <strong>{run?.sectionTitle ?? 'DECK-01 · 外廊甲板'}</strong>
+              <strong>{run?.sectionTitle ?? 'INTERIOR-01 · 舰体舱廊'}</strong>
+              <div className="m3-vitals">
+                <span className={`m3-hp ${hp <= 1 ? 'm3-hp--low' : ''}`}>
+                  <img src={itemSanityIcon} alt="" className="m3-vitals__icon" />
+                  <span className="m3-hp__pips">
+                    {Array.from({ length: maxHp }, (_, i) => (
+                      <i key={i} className={`m3-hp__pip ${i < hp ? 'm3-hp__pip--on' : ''}`} />
+                    ))}
+                  </span>
+                </span>
+                {shield > 0 && (
+                  <span className="m3-chip m3-chip--shield">
+                    <img src={itemDeviceIcon} alt="" className="m3-vitals__icon" />
+                    SHIELD ×{shield}
+                  </span>
+                )}
+                <span className="m3-chip m3-chip--originite">
+                  <img src={itemOriginiteIcon} alt="" className="m3-vitals__icon" />
+                  {run?.originiteCount ?? 0}/{run?.totalOriginite ?? 3}
+                </span>
+              </div>
               <div className="m3-location__meta">
                 <span className="m3-chip">RECALL {String(run?.recallCount ?? 0).padStart(2, '0')}</span>
                 {run?.hasDoubleJump && <span className="m3-chip m3-chip--boost">SIGNAL BOOST // 二段跳已上线</span>}
+                {run?.hasDash && (
+                  <span className={`m3-chip m3-chip--dash ${dashReady ? 'm3-chip--ready' : ''}`}>
+                    DASH // {dashReady ? '就绪' : '充能'}
+                  </span>
+                )}
+                {windActive && <span className="m3-chip m3-chip--wind">WIND // 高空逆风</span>}
               </div>
             </div>
             {activeStory && (
@@ -165,7 +210,15 @@ export default function M3RescuePage() {
                 {action === 'left' ? '←' : '→'}
               </button>)}
             </div>
-            <div className="m3-controls m3-controls--jump" aria-label="跳跃控制">
+            <div className="m3-controls m3-controls--jump" aria-label="动作控制">
+              {run?.hasDash && (
+                <button type="button" className={`m3-control m3-control--dash ${dashReady ? '' : 'm3-control--cooling'}`}
+                  disabled={!active} aria-label="冲刺"
+                  onPointerDown={(event) => press(event, 'dash')} onPointerUp={(event) => release(event, 'dash')}
+                  onPointerCancel={(event) => release(event, 'dash')} onLostPointerCapture={(event) => release(event, 'dash')}>
+                  冲刺 ⚡
+                </button>
+              )}
               <button type="button" className="m3-control m3-control--jump" disabled={!active} aria-label="跳跃"
                 onPointerDown={(event) => press(event, 'jump')} onPointerUp={(event) => release(event, 'jump')}
                 onPointerCancel={(event) => release(event, 'jump')} onLostPointerCapture={(event) => release(event, 'jump')}>
@@ -176,9 +229,22 @@ export default function M3RescuePage() {
             {ready && run?.status === 'recalled' && <div className="m3-overlay">
               <div className="m3-overlay__panel">
                 <span className="m3-eyebrow">PRTS // ASSET RECALLED</span>
-                <img src={recallImage} className="m3-recall-image" alt="回收完成：凯尔希面无表情地拎起小猫 M3。" />
-                <p className="m3-overlay__sub">代管对象已收回医务室 · 累计回收 {run.recallCount} 次</p>
-                <button ref={retry} type="button" className="m3-action" onClick={restart}>重新出发</button>
+                <img src={recallImage} className="m3-recall-image" loading="eager" alt="回收完成：凯尔希面无表情地拎起小猫 M3。" />
+                <p className="m3-overlay__sub">
+                  {hasCheckpoint
+                    ? `已就近送回检查点 CP-0${run.checkpointIndex + 1} · 累计回收 ${run.recallCount} 次`
+                    : `代管对象已收回医务室 · 累计回收 ${run.recallCount} 次`}
+                </p>
+                <div className="m3-overlay__actions">
+                  <button ref={retry} type="button" className="m3-action" onClick={restart}>
+                    {hasCheckpoint ? '从检查点继续' : '重新出发'}
+                  </button>
+                  {hasCheckpoint && (
+                    <button type="button" className="m3-action m3-action--ghost" onClick={restartFromStart}>
+                      从头开始
+                    </button>
+                  )}
+                </div>
               </div>
             </div>}
             {ready && run?.status === 'complete' && <div className="m3-overlay" role="status">
@@ -187,13 +253,18 @@ export default function M3RescuePage() {
                 <h2>营救博士成功！</h2>
                 <div className="m3-result">
                   <span>回收次数 <strong>{run.recallCount}</strong></span>
+                  <span>至纯源石 <strong>{run.originiteCount}/{run.totalOriginite}</strong></span>
                   <span>评级 <strong className="m3-result__rating">{getClearRating(run.recallCount)}</strong></span>
                 </div>
                 <div className="m3-result__badges">
-                  <span className={`m3-badge ${run.rescuedElysium ? 'm3-badge--on' : ''}`}>极境互动 {run.rescuedElysium ? '✓' : '—'}</span>
-                  <span className={`m3-badge ${run.metThorns ? 'm3-badge--on' : ''}`}>棘刺互动 {run.metThorns ? '✓' : '—'}</span>
+                  <span className={`m3-badge ${run.rescuedElysium ? 'm3-badge--on' : ''}`}>极境二段跳 {run.rescuedElysium ? '✓' : '—'}</span>
+                  <span className={`m3-badge ${run.metThorns ? 'm3-badge--on' : ''}`}>棘刺碰面 {run.metThorns ? '✓' : '—'}</span>
+                  <span className={`m3-badge ${run.metClosure ? 'm3-badge--on' : ''}`}>可露希尔装备 {run.metClosure ? '✓' : '—'}</span>
+                  <span className={`m3-badge ${run.hitFakeGoal ? 'm3-badge--prank' : 'm3-badge--on'}`}>
+                    纸板假博士 {run.hitFakeGoal ? '已中计' : '未上当'}
+                  </span>
                 </div>
-                <button ref={retry} className="m3-action" type="button" onClick={restart}>再次潜入</button>
+                <button ref={retry} className="m3-action" type="button" onClick={restartFromStart}>再次潜入</button>
               </div>
             </div>}
             <div className="m3-rotate" role="status">
@@ -203,7 +274,7 @@ export default function M3RescuePage() {
             </div>
           </div>
         </section>
-        <p className="m3-instructions" id="m3-instructions">M3 营救行动 · 甲板试跑。方向键 / A·D 移动，空格 / Z / ↑ 跳跃；触屏使用左下与右下按钮，短按低跳、长按高跳。救下极境解锁二段跳，与棘刺碰面后冲向舰桥吊臂救下博士。</p>
+        <p className="m3-instructions" id="m3-instructions">M3 营救行动。方向键 / A·D 移动，空格 / Z / ↑ 跳跃，Shift / K / X 冲刺；触屏使用左下与右下按钮。救下极境解锁二段跳，找可露希尔领取护盾与冲刺装置，穿越三段甲板避开陷阱救下真博士。</p>
       </div>
     </main>
   );
