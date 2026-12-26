@@ -1,4 +1,14 @@
-export type CatAnimKey = 'idle' | 'run' | 'jump_rise' | 'jump_apex' | 'jump_fall' | 'land' | 'air_jump' | 'cheer';
+export type CatAnimKey =
+  | 'idle'
+  | 'run'
+  | 'jump_rise'
+  | 'jump_apex'
+  | 'jump_fall'
+  | 'land'
+  | 'air_jump'
+  | 'cheer'
+  | 'attack'
+  | 'pogo';
 
 export type CatAnimState = Readonly<{
   anim: CatAnimKey;
@@ -15,6 +25,7 @@ export type CatAnimInput = Readonly<{
   justAirJumped: boolean;
   completed: boolean;
   dtMs: number;
+  attackDir?: 'left' | 'right' | 'down' | null;
 }>;
 
 const AIR_JUMP_MS = 260;
@@ -28,7 +39,7 @@ export function createCatAnimState(): CatAnimState {
 
 /** 半像素动作状态机：速度单位为 px/s，计时器以渲染帧毫秒推进。 */
 export function updateCatAnim(prev: CatAnimState, input: CatAnimInput): CatAnimState {
-  const { vx, vy, grounded, justLanded, justAirJumped, completed, dtMs } = input;
+  const { vx, vy, grounded, justLanded, justAirJumped, completed, dtMs, attackDir } = input;
   let facing: 1 | -1 = prev.facing;
   if (vx > RUN_THRESHOLD) facing = 1;
   else if (vx < -RUN_THRESHOLD) facing = -1;
@@ -37,6 +48,12 @@ export function updateCatAnim(prev: CatAnimState, input: CatAnimInput): CatAnimS
   }
   const landTimer = Math.max(0, prev.landTimer - dtMs);
   const airJumpTimer = Math.max(0, prev.airJumpTimer - dtMs);
+  if (attackDir === 'down') {
+    return { anim: 'pogo', facing, landTimer: 0, airJumpTimer };
+  }
+  if (attackDir === 'left' || attackDir === 'right') {
+    return { anim: 'attack', facing: attackDir === 'right' ? 1 : -1, landTimer: 0, airJumpTimer };
+  }
   if (justAirJumped) {
     return { anim: 'air_jump', facing, landTimer, airJumpTimer: AIR_JUMP_MS };
   }

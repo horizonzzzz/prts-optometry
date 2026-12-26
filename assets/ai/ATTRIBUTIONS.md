@@ -6,7 +6,8 @@
 
 | 文件 | 工具 / 模型 | 来源说明 | 生成日期 | 备注 |
 |---|---|---|---|---|
-| `assets/m3/m3-cat-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照官方四格漫画黑猫 Mon3tr 形象重制为四脚着地奔跑/跳跃姿态 | 2026-12-26 | 48×48×27 帧，8 组动作，1px 描边 |
+| `assets/m3/m3-cat-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照官方四格漫画黑猫 Mon3tr 形象重制为四脚着地奔跑/跳跃姿态，并补充水平挥爪（Row 8）与空中下劈 Pogo（Row 9）动作帧 | 2026-12-26 | 48×48×35 帧（10 行 × 6 列 = 288×480），10 组动作，1px 描边 |
+| `assets/m3/combat-vfx-sheet.png` | Pillow 半像素硬边绘制 | Mon3tr 荧光绿/天青猫爪水平挥击（4 帧）、空中下劈弧光（4 帧）、高能源石虫爆炸冲击波（4 帧）与敌我双态能量弹（4 帧） | 2026-12-26 | 64×48×16 帧（256×192），1px 深渊钢黑描边 |
 | `assets/m3/npcs-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照 PRTS 官方立绘校准的极境/棘刺/博士半像素角色帧 | 2026-12-26 | 64×64×12 帧，3 组角色 |
 | `assets/m3/npcs-extra-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照 PRTS 可露希尔立绘（含蝠翼无人机）及纸板假博士立牌渲染 | 2026-12-26 | 64×64×8 帧，2 组角色 |
 | `assets/m3/bg-rhodes-interior.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 罗德岛走廊与下层甲板立绘生成的舰体舱廊内景视差层 | 2026-12-26 | 768×432，64 色锁色 |
@@ -37,3 +38,5 @@
 | `assets/m3/item-originite.png` | PRTS Wiki `道具_至纯源石.png` (`https://media.prts.wiki/8/8a/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
 | `assets/m3/item-lmd.png` | PRTS Wiki `道具_龙门币.png` | 鹰角网络官方游戏素材（半像素化，非商用二创） | 2026-12-26 |
 | `assets/m3/item-orundum.png` | PRTS Wiki `道具_合成玉.png` | 鹰角网络官方游戏素材（半像素化，非商用二创） | 2026-12-26 |
+| `assets/m3/enemies-sheet.png` | PRTS Wiki `头像_敌人_源石虫.png` / `源石虫·β.png` / `高能源石虫.png` / `高能源石虫·α.png` / `立绘_可露希尔_1.png`（原版机械蝙蝠无人机） | 鹰角网络官方游戏素材（GrabCut 抠图 + 半像素量化 + 1px 描边，48×32×16 帧，非商用二创） | 2026-12-26 |
+| `assets/m3/mimics-sheet.png` | PRTS Wiki `道具_带框_罗德岛补给箱.png` + `道具_至纯源石.png` / `道具_应急理智顶液.png` / `Char_376_therex_echoesofterra.png`（THRM-EX Q 版） + Blender 5.3.1 (3D 工业机械蜘蛛足与机械小跑靴) | 鹰角网络官方游戏素材（去框半像素化 + 补给箱掀盖箱缝红眼/Blender 3D 机械节肢/理智液机械小跑靴/THRM-EX 推进尾焰，48×48×12 帧，非商用二创） | 2026-12-26 |

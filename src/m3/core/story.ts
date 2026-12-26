@@ -135,10 +135,10 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
     line('runaway-sanity-2', 'doctor', '……连理智液都要抓着喝吗？', 2200),
   ],
   fake_cp_trapped: [
-    line('fake-cp-1', 'kaltsit', '那是假检查点。定位已发回医务室。', 2400),
+    line('fake-cp-1', 'closure', '哈哈那是 THRM-EX 假扮的检查点！热情升空！', 2400),
   ],
   fake_cp_exposed: [
-    line('fake-cp-2', 'closure', '啧，竟然先挥爪试探？防伪装意识很强嘛！', 2400),
+    line('fake-cp-2', 'closure', '哇，THRM-EX 伪装检查点居然被你先手砍穿了！', 2400),
   ],
   chase_start: [
     line('chase-start-1', 'doctor', '快跑！凯尔希提着体检表追上来了！', 2400),

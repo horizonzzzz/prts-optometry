@@ -9,6 +9,9 @@ import { THEME } from './theme';
 export const CAT_SHEET_KEY = 'm3-cat-sheet';
 export const NPC_SHEET_KEY = 'm3-npcs-sheet';
 export const NPC_EXTRA_SHEET_KEY = 'm3-npcs-extra-sheet';
+export const ENEMY_SHEET_KEY = 'm3-enemies-sheet';
+export const MIMIC_SHEET_KEY = 'm3-mimics-sheet';
+export const COMBAT_VFX_SHEET_KEY = 'm3-combat-vfx-sheet';
 export const BG_INFIRMARY_KEY = 'm3-art-bg-infirmary';
 export const BG_INTERIOR_KEY = 'm3-art-bg-interior';
 export const BG_FAR_KEY = 'm3-art-bg-far';
@@ -316,6 +319,8 @@ function registerAnimations(scene: Phaser.Scene) {
     { key: 'land', row: 5, count: 3, frameRate: 16, repeat: 0 },
     { key: 'air_jump', row: 6, count: 4, frameRate: 16, repeat: 0 },
     { key: 'cheer', row: 7, count: 4, frameRate: 8, repeat: -1 },
+    { key: 'attack', row: 8, count: 4, frameRate: 24, repeat: 0 },
+    { key: 'pogo', row: 9, count: 4, frameRate: 24, repeat: 0 },
   ];
 
   for (const def of catAnims) {
@@ -559,6 +564,59 @@ export function drawScene(
   }
 
   const cables = scene.add.graphics().setDepth(11);
+  const platformStyleGfx = scene.add.graphics().setDepth(12.5);
+
+  // 1. 独立竖向立柱/高台（宽度 2~3 格且突出主地面 2 格以上）饰以罗德岛工业管道柱（凸缘管口 + 金属高光）
+  const visitedPipeCols = new Set<string>();
+  const pipePalette = room.theme === 'greenhouse' || room.theme === 'pipeway'
+    ? { body: 0x1d4d44, hi: 0x34d399, rim: 0x0f2e28, band: 0x4ade80 }
+    : room.theme === 'cargo' || room.theme === 'workshop'
+      ? { body: 0x4a3423, hi: 0xf59e0b, rim: 0x261a11, band: 0xfbbf24 }
+      : room.theme === 'sunlit' || room.theme === 'training'
+        ? { body: 0x334155, hi: 0xfde047, rim: 0x1e293b, band: 0xffd802 }
+        : { body: 0x22384a, hi: 0x38bdf8, rim: 0x111f2b, band: 0x7dd3fc };
+
+  for (const tile of level.solids) {
+    // 只从顶面最左格开始识别独立柱体（排除最外侧边界墙和 row 24 主地面）
+    if (tile.x <= RULES.tile || tile.x >= level.width - RULES.tile * 2 || tile.y >= 23 * RULES.tile || tile.y <= RULES.tile) {
+      continue;
+    }
+    const key = `${tile.x},${tile.y}`;
+    if (visitedPipeCols.has(key)) continue;
+    if (solidSet.has(`${tile.x},${tile.y - RULES.tile}`) || solidSet.has(`${tile.x - RULES.tile},${tile.y}`)) continue;
+    let spanCols = 1;
+    while (solidSet.has(`${tile.x + spanCols * RULES.tile},${tile.y}`) && !solidSet.has(`${tile.x + spanCols * RULES.tile},${tile.y - RULES.tile}`)) {
+      spanCols += 1;
+    }
+    if (spanCols < 2 || spanCols > 3) continue;
+    let spanRows = 1;
+    while (
+      tile.y + spanRows * RULES.tile < 24 * RULES.tile
+      && Array.from({ length: spanCols }, (_, c) => solidSet.has(`${tile.x + c * RULES.tile},${tile.y + spanRows * RULES.tile}`)).every(Boolean)
+    ) {
+      spanRows += 1;
+    }
+    if (spanRows < 2) continue;
+    for (let r = 0; r < spanRows; r += 1) {
+      for (let c = 0; c < spanCols; c += 1) visitedPipeCols.add(`${tile.x + c * RULES.tile},${tile.y + r * RULES.tile}`);
+    }
+    const px = tile.x;
+    const py = tile.y;
+    const pw = spanCols * RULES.tile;
+    const ph = spanRows * RULES.tile;
+    // 管身 + 竖向高光条 + 顶部凸缘管口（马里奥工业风管道柱）
+    platformStyleGfx.fillStyle(pipePalette.body, 0.96).fillRect(px + 2, py + 7, pw - 4, ph - 7);
+    platformStyleGfx.fillStyle(pipePalette.hi, 0.32).fillRect(px + 5, py + 8, 4, ph - 9);
+    platformStyleGfx.fillStyle(pipePalette.rim, 0.65).fillRect(px + pw - 6, py + 8, 3, ph - 9);
+    // 顶部凸缘法兰口
+    platformStyleGfx.fillStyle(pipePalette.body, 1).fillRect(px, py, pw, 8);
+    platformStyleGfx.fillStyle(pipePalette.hi, 0.55).fillRect(px + 2, py + 1, pw - 4, 2);
+    platformStyleGfx.lineStyle(1, pipePalette.rim, 0.95).strokeRect(px + 0.5, py + 0.5, pw - 1, 7);
+    platformStyleGfx.fillStyle(pipePalette.band, 0.85).fillRect(px + 4, py + 4, 5, 2).fillRect(px + pw - 9, py + 4, 5, 2);
+  }
+
+  // 2. 按房间生态区分单向平台（=）材质：横管 / 货箱 / 温室花槽 / 甲板钢桁架
+  const platSpans: Array<{ x: number; y: number; width: number }> = [];
   for (const platform of level.platforms) {
     const hasLeft = platformSet.has(`${platform.x - RULES.tile},${platform.y}`);
     const hasRight = platformSet.has(`${platform.x + RULES.tile},${platform.y}`);
@@ -566,9 +624,56 @@ export function drawScene(
     scene.add.image(platform.x, platform.y, TEX.tiles, String(frame)).setOrigin(0, 0).setDepth(12);
     if (!hasLeft) {
       cables.lineStyle(1, THEME.steelLit, 0.4).lineBetween(platform.x + 5, platform.y, platform.x + 5, Math.max(0, platform.y - 54));
+      let w = RULES.tile;
+      while (platformSet.has(`${platform.x + w},${platform.y}`)) w += RULES.tile;
+      platSpans.push({ x: platform.x, y: platform.y, width: w });
     }
     if (!hasRight) {
       cables.lineStyle(1, THEME.steelLit, 0.4).lineBetween(platform.x + 11, platform.y, platform.x + 11, Math.max(0, platform.y - 54));
+    }
+  }
+
+  for (const span of platSpans) {
+    const { x, y, width } = span;
+    if (room.theme === 'pipeway' || room.theme === 'infirmary' || room.theme === 'interior' || room.theme === 'hangar') {
+      // 横向工业压力管平台（法兰端头 + 管体高光 + 中间管箍）
+      platformStyleGfx.fillStyle(pipePalette.body, 0.95).fillRect(x + 2, y + 1, width - 4, 10);
+      platformStyleGfx.fillStyle(pipePalette.hi, 0.48).fillRect(x + 3, y + 2, width - 6, 2);
+      platformStyleGfx.fillStyle(pipePalette.rim, 0.85).fillRect(x + 2, y + 9, width - 4, 2);
+      // 左右法兰套环
+      platformStyleGfx.fillStyle(pipePalette.body, 1).fillRect(x, y, 5, 12).fillRect(x + width - 5, y, 5, 12);
+      platformStyleGfx.lineStyle(1, pipePalette.band, 0.85).strokeRect(x + 0.5, y + 0.5, 4, 11).strokeRect(x + width - 4.5, y + 0.5, 4, 11);
+      for (let rx = x + 24; rx < x + width - 16; rx += 32) {
+        platformStyleGfx.fillStyle(pipePalette.band, 0.85).fillRect(rx, y, 3, 12);
+      }
+    } else if (room.theme === 'cargo' || room.theme === 'workshop') {
+      // 货舱集装箱 / 工程箱平台（瓦楞竖肋 + 工业黄黑警示边）
+      platformStyleGfx.fillStyle(0x3a2a1d, 0.96).fillRect(x, y, width, 12);
+      platformStyleGfx.fillStyle(0xf59e0b, 0.95).fillRect(x, y, width, 2);
+      for (let rx = x + 4; rx < x + width - 4; rx += 8) {
+        platformStyleGfx.fillStyle(0x24180f, 0.85).fillRect(rx, y + 3, 2, 7);
+        platformStyleGfx.fillStyle(0xfbbf24, 0.75).fillRect(rx, y, 3, 2);
+      }
+      platformStyleGfx.lineStyle(1, 0x160f0a, 0.95).strokeRect(x + 0.5, y + 0.5, width - 1, 11);
+    } else if (room.theme === 'greenhouse') {
+      // 温室生态花槽木栅桥（翠绿藤叶垂边 + 青铜边框）
+      platformStyleGfx.fillStyle(0x1f3a2c, 0.95).fillRect(x, y + 1, width, 10);
+      platformStyleGfx.fillStyle(0x4ade80, 0.92).fillRect(x, y, width, 3);
+      for (let rx = x + 4; rx < x + width - 4; rx += 10) {
+        platformStyleGfx.fillStyle(0x22c55e, 0.9).fillRect(rx, y + 3, 4, 3);
+        platformStyleGfx.fillStyle(0x86efac, 0.8).fillRect(rx + 2, y + 1, 3, 2);
+      }
+      platformStyleGfx.lineStyle(1, 0x0d261a, 0.95).strokeRect(x + 0.5, y + 1.5, width - 1, 9);
+    } else {
+      // 舰桥 / 训练室 / 晴空甲板：航空钢桁架（X 形斜撑钢梁 + 亮黄顶缘）
+      platformStyleGfx.fillStyle(0x1e293b, 0.94).fillRect(x, y, width, 11);
+      platformStyleGfx.fillStyle(room.theme === 'sunlit' ? 0xffd802 : 0x38bdf8, 0.92).fillRect(x, y, width, 2);
+      platformStyleGfx.lineStyle(1, 0x64748b, 0.85);
+      for (let rx = x + 2; rx + 12 <= x + width - 2; rx += 12) {
+        platformStyleGfx.lineBetween(rx, y + 2, rx + 12, y + 10);
+        platformStyleGfx.lineBetween(rx + 12, y + 2, rx, y + 10);
+      }
+      platformStyleGfx.lineStyle(1, 0x0f172a, 0.95).strokeRect(x + 0.5, y + 0.5, width - 1, 10);
     }
   }
 

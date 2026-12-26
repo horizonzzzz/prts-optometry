@@ -2965,49 +2965,6 @@
               "fieldInstances": [],
               "__worldX": 896,
               "__worldY": 904
-            },
-            {
-              "__identifier": "KillerProp",
-              "__grid": [
-                60,
-                20
-              ],
-              "__pivot": [
-                0,
-                0
-              ],
-              "__tags": [
-                "prank"
-              ],
-              "__tile": null,
-              "__smartColor": "#4ADE80",
-              "iid": "00000000-0000-4000-8000-3e3456a2131f",
-              "width": 24,
-              "height": 20,
-              "defUid": 66,
-              "px": [
-                960,
-                320
-              ],
-              "fieldInstances": [
-                {
-                  "__identifier": "style",
-                  "__type": "String",
-                  "__value": "safe_sign",
-                  "__tile": null,
-                  "defUid": 67,
-                  "realEditorValues": [
-                    {
-                      "id": "V_String",
-                      "params": [
-                        "safe_sign"
-                      ]
-                    }
-                  ]
-                }
-              ],
-              "__worldX": 960,
-              "__worldY": 840
             }
           ]
         },
@@ -9025,49 +8982,6 @@
               ],
               "__worldX": 2416,
               "__worldY": 364
-            },
-            {
-              "__identifier": "KillerProp",
-              "__grid": [
-                58,
-                20
-              ],
-              "__pivot": [
-                0,
-                0
-              ],
-              "__tags": [
-                "prank"
-              ],
-              "__tile": null,
-              "__smartColor": "#4ADE80",
-              "iid": "00000000-0000-4000-8000-57c6b69e4187",
-              "width": 24,
-              "height": 20,
-              "defUid": 66,
-              "px": [
-                928,
-                320
-              ],
-              "fieldInstances": [
-                {
-                  "__identifier": "style",
-                  "__type": "String",
-                  "__value": "safe_sign",
-                  "__tile": null,
-                  "defUid": 67,
-                  "realEditorValues": [
-                    {
-                      "id": "V_String",
-                      "params": [
-                        "safe_sign"
-                      ]
-                    }
-                  ]
-                }
-              ],
-              "__worldX": 2768,
-              "__worldY": 320
             }
           ]
         },
@@ -38687,47 +38601,78 @@
               "__worldY": 368
             },
             {
-              "__identifier": "KillerProp",
+              "__identifier": "MimicCreature",
               "__grid": [
                 44,
-                20
+                22
               ],
               "__pivot": [
                 0,
                 0
               ],
               "__tags": [
+                "combat",
                 "prank"
               ],
               "__tile": null,
-              "__smartColor": "#4ADE80",
-              "iid": "00000000-0000-4000-8000-bff946d6ce51",
-              "width": 24,
-              "height": 20,
-              "defUid": 66,
+              "__smartColor": "#FBBF24",
+              "iid": "00000000-0000-4000-8000-7763c0a558ac",
+              "width": 18,
+              "height": 32,
+              "defUid": 78,
               "px": [
                 704,
-                320
+                352
               ],
               "fieldInstances": [
                 {
-                  "__identifier": "style",
+                  "__identifier": "kind",
                   "__type": "String",
-                  "__value": "safe_sign",
+                  "__value": "fake_checkpoint",
                   "__tile": null,
-                  "defUid": 67,
+                  "defUid": 79,
                   "realEditorValues": [
                     {
                       "id": "V_String",
                       "params": [
-                        "safe_sign"
+                        "fake_checkpoint"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "minX",
+                  "__type": "Int",
+                  "__value": 688,
+                  "__tile": null,
+                  "defUid": 80,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        688
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "maxX",
+                  "__type": "Int",
+                  "__value": 720,
+                  "__tile": null,
+                  "defUid": 81,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        720
                       ]
                     }
                   ]
                 }
               ],
               "__worldX": 11744,
-              "__worldY": 320
+              "__worldY": 352
             },
             {
               "__identifier": "FlyingSpike",

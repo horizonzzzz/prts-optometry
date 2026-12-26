@@ -1825,14 +1825,15 @@ describe('M3 LDtk 1.5.3 world pipeline', () => {
     expect(reloaded.rowMap).toEqual(WORLD_ROOM_ROW_MAP);
     expect(reloaded.rooms).toEqual(WORLD_ROOMS);
 
-    // 12 房整活与缓冲分配校验：主秀房携带对应积木，枢纽/隐藏房保持纯粹无干扰
+    // 12 房整活与缓冲分配校验：主秀房携带对应积木，枢纽/隐藏房保持纯粹无干扰，正式房不再放重复 SAFE 方块
     expect(WORLD_ROOMS.med_corridor.enemies?.map((e) => e.kind)).toEqual(['slug']);
     expect(WORLD_ROOMS.med_corridor.pranks?.dropFloors).toHaveLength(1);
-    expect(WORLD_ROOMS.med_corridor.pranks?.killerProps).toHaveLength(1);
+    expect(WORLD_ROOMS.med_corridor.pranks?.killerProps).toHaveLength(0);
     expect(WORLD_ROOMS.central_hub.enemies).toBeUndefined();
     expect(WORLD_ROOMS.prts_core.enemies).toBeUndefined();
     expect(WORLD_ROOMS.signal_shaft.enemies?.map((e) => e.kind)).toEqual(['prank_slug']);
     expect(WORLD_ROOMS.greenhouse.mimics?.map((m) => m.kind)).toEqual(['mimic_crate']);
+    expect(WORLD_ROOMS.greenhouse.pranks).toBeUndefined();
     expect(WORLD_ROOMS.lower_cargo.enemies?.map((e) => e.kind)).toEqual(['bomb_slug', 'bomb_slug']);
     expect(WORLD_ROOMS.closure_workshop.mimics?.map((m) => m.kind)).toEqual(['runaway_sanity']);
     expect(WORLD_ROOMS.pipeway.enemies?.map((e) => e.kind)).toEqual(['slug']);
@@ -1842,7 +1843,8 @@ describe('M3 LDtk 1.5.3 world pipeline', () => {
     expect(WORLD_ROOMS.command_deck.pranks?.flyingSpikes).toHaveLength(1);
     expect(WORLD_ROOMS.training_room.drones).toHaveLength(1);
     expect(WORLD_ROOMS.sunlit_west.enemies?.map((e) => e.kind)).toEqual(['bomb_slug']);
-    expect(WORLD_ROOMS.sunlit_west.pranks?.killerProps).toHaveLength(1);
+    expect(WORLD_ROOMS.sunlit_west.mimics?.map((m) => m.kind)).toEqual(['fake_checkpoint']);
+    expect(WORLD_ROOMS.sunlit_west.pranks?.killerProps).toHaveLength(0);
     expect(WORLD_ROOMS.sunlit_west.pranks?.flyingSpikes).toHaveLength(1);
     expect(WORLD_ROOMS.sunlit_bow.enemies?.map((e) => e.kind)).toEqual(['prank_slug']);
     expect(WORLD_ROOMS.sunlit_bow.drones).toHaveLength(1);
@@ -1866,8 +1868,9 @@ describe('M3 LDtk 1.5.3 world pipeline', () => {
     expect(CHASE_CORRIDOR.rows[0]).toHaveLength(120);
     expect(CHASE_CORRIDOR.room.level.spawn).toBeDefined();
     expect(CHASE_CORRIDOR.room.level.goal).toBeDefined();
+    expect(CHASE_CORRIDOR.room.mimics?.map((m) => m.kind)).toEqual(['fake_checkpoint']);
     expect(CHASE_CORRIDOR.room.pranks?.dropFloors).toHaveLength(2);
-    expect(CHASE_CORRIDOR.room.pranks?.killerProps).toHaveLength(1);
+    expect(CHASE_CORRIDOR.room.pranks?.killerProps).toHaveLength(0);
     expect(CHASE_CORRIDOR.room.pranks?.popupSpikes).toHaveLength(1);
     expect(CHASE_CORRIDOR.room.pranks?.flyingSpikes).toHaveLength(1);
   });
@@ -2116,5 +2119,58 @@ describe('M3 light combat and Gym Warehouse', () => {
       expect(GYM_WAREHOUSE.room.level.solids.some((s) => overlaps(body, s))).toBe(false);
       expect(GYM_WAREHOUSE.room.level.hazards.some((h) => overlaps(body, h))).toBe(false);
     }
+  });
+
+  it('switches M3 cat animation to attack and pogo frames while slashing', () => {
+    const base = createCatAnimState();
+    const slashRight = updateCatAnim(base, {
+      vx: 0,
+      vy: 0,
+      grounded: true,
+      justLanded: false,
+      justAirJumped: false,
+      completed: false,
+      dtMs: 16.67,
+      attackDir: 'right',
+    });
+    expect(slashRight.anim).toBe('attack');
+    expect(slashRight.facing).toBe(1);
+
+    const slashLeft = updateCatAnim(slashRight, {
+      vx: 40,
+      vy: 0,
+      grounded: true,
+      justLanded: false,
+      justAirJumped: false,
+      completed: false,
+      dtMs: 16.67,
+      attackDir: 'left',
+    });
+    expect(slashLeft.anim).toBe('attack');
+    expect(slashLeft.facing).toBe(-1);
+
+    const pogo = updateCatAnim(slashLeft, {
+      vx: 0,
+      vy: 140,
+      grounded: false,
+      justLanded: false,
+      justAirJumped: false,
+      completed: false,
+      dtMs: 16.67,
+      attackDir: 'down',
+    });
+    expect(pogo.anim).toBe('pogo');
+
+    const backToFall = updateCatAnim(pogo, {
+      vx: 0,
+      vy: 140,
+      grounded: false,
+      justLanded: false,
+      justAirJumped: false,
+      completed: false,
+      dtMs: 16.67,
+      attackDir: null,
+    });
+    expect(backToFall.anim).toBe('jump_fall');
   });
 });

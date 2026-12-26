@@ -15,7 +15,10 @@ import itemDeviceUrl from '../../assets/m3/item-device.png';
 import itemLmdUrl from '../../assets/m3/item-lmd.png';
 import itemOriginiteUrl from '../../assets/m3/item-originite.png';
 import itemSanityUrl from '../../assets/m3/item-sanity.png';
+import combatVfxSheetUrl from '../../assets/m3/combat-vfx-sheet.png';
+import enemiesSheetUrl from '../../assets/m3/enemies-sheet.png';
 import catSheetUrl from '../../assets/m3/m3-cat-sheet.png';
+import mimicsSheetUrl from '../../assets/m3/mimics-sheet.png';
 import npcsExtraSheetUrl from '../../assets/m3/npcs-extra-sheet.png';
 import npcsSheetUrl from '../../assets/m3/npcs-sheet.png';
 import { createCatAnimState, updateCatAnim, type CatAnimState } from './core/animation';
@@ -103,16 +106,20 @@ import {
   BG_TRAINING_KEY,
   BG_WORKSHOP_KEY,
   CAT_SHEET_KEY,
+  COMBAT_VFX_SHEET_KEY,
   drawScene,
+  ENEMY_SHEET_KEY,
   ITEM_DEVICE_KEY,
   ITEM_LMD_KEY,
   ITEM_ORIGINITE_KEY,
   ITEM_SANITY_KEY,
+  MIMIC_SHEET_KEY,
   NPC_EXTRA_SHEET_KEY,
   NPC_SHEET_KEY,
   type SceneVisuals,
 } from './render/drawScene';
 import { createM3Audio } from './render/m3Audio';
+import { TEX, TILE_FRAME } from './render/pixelTextures';
 import { THEME } from './render/theme';
 import { CHASE_CORRIDOR } from './world/chaseCorridor';
 import { GYM_WAREHOUSE, GYM_ZONES } from './world/gymWarehouse';
@@ -307,10 +314,16 @@ export function createM3Scene(
       });
       private prankGfx!: Phaser.GameObjects.Graphics;
       private prankLabels = new Map<string, Phaser.GameObjects.Text>();
+      private fakeCpVisuals = new Map<string, { sprite: Phaser.GameObjects.Image; glow: Phaser.GameObjects.Image }>();
+      private enemySprites = new Map<string, Phaser.GameObjects.Image>();
+      private blastSprites = new Map<string, Phaser.GameObjects.Image>();
+      private droneSprites = new Map<string, Phaser.GameObjects.Image>();
+      private mimicSprites = new Map<string, Phaser.GameObjects.Image>();
+      private orbSpritePool: Phaser.GameObjects.Image[] = [];
+      private slashSprite: Phaser.GameObjects.Image | null = null;
       private chaseState: ChaseState | null = null;
       private chaseGfx!: Phaser.GameObjects.Graphics;
       private chaseLabel: Phaser.GameObjects.Text | null = null;
-      private slashGfx!: Phaser.GameObjects.Graphics;
       private enemyGfx!: Phaser.GameObjects.Graphics;
       private animState: CatAnimState = createCatAnimState();
       private invulnTimerMs = 0;
@@ -355,6 +368,15 @@ export function createM3Scene(
         if (!this.textures.exists(NPC_EXTRA_SHEET_KEY)) {
           this.load.spritesheet(NPC_EXTRA_SHEET_KEY, npcsExtraSheetUrl, { frameWidth: 64, frameHeight: 64 });
         }
+        if (!this.textures.exists(ENEMY_SHEET_KEY)) {
+          this.load.spritesheet(ENEMY_SHEET_KEY, enemiesSheetUrl, { frameWidth: 48, frameHeight: 32 });
+        }
+        if (!this.textures.exists(MIMIC_SHEET_KEY)) {
+          this.load.spritesheet(MIMIC_SHEET_KEY, mimicsSheetUrl, { frameWidth: 48, frameHeight: 48 });
+        }
+        if (!this.textures.exists(COMBAT_VFX_SHEET_KEY)) {
+          this.load.spritesheet(COMBAT_VFX_SHEET_KEY, combatVfxSheetUrl, { frameWidth: 64, frameHeight: 48 });
+        }
         if (!this.textures.exists(BG_INFIRMARY_KEY)) this.load.image(BG_INFIRMARY_KEY, bgInfirmaryUrl);
         if (!this.textures.exists(BG_INTERIOR_KEY)) this.load.image(BG_INTERIOR_KEY, bgInteriorUrl);
         if (!this.textures.exists(BG_FAR_KEY)) this.load.image(BG_FAR_KEY, bgFarUrl);
@@ -397,7 +419,9 @@ export function createM3Scene(
           this.chaseState = chaseMode ? createChaseState(spawnX) : null;
           const roomEnemies = chaseMode ? [] : gymMode ? GYM_WAREHOUSE.enemies : (this.room.enemies ?? []);
           const roomDrones = chaseMode ? [] : gymMode ? GYM_WAREHOUSE.drones : (this.room.drones ?? []);
-          const roomMimics = chaseMode ? [] : gymMode ? GYM_WAREHOUSE.mimics : (this.room.mimics ?? []);
+          const roomMimics = chaseMode
+            ? (CHASE_CORRIDOR.room.mimics ?? [])
+            : gymMode ? GYM_WAREHOUSE.mimics : (this.room.mimics ?? []);
           const roomPranks = chaseMode
             ? (CHASE_CORRIDOR.room.pranks ?? { dropFloors: [], killerProps: [], popupSpikes: [], flyingSpikes: [] })
             : gymMode
@@ -410,6 +434,13 @@ export function createM3Scene(
           this.orbSeq = 0;
           this.pranks = createPrankWorldState(roomPranks);
           this.prankLabels.clear();
+          this.fakeCpVisuals.clear();
+          this.enemySprites.clear();
+          this.blastSprites.clear();
+          this.droneSprites.clear();
+          this.mimicSprites.clear();
+          this.orbSpritePool = [];
+          this.slashSprite = null;
           this.animState = createCatAnimState();
           if (data?.facing) {
             this.movement.facing = data.facing;
@@ -439,9 +470,41 @@ export function createM3Scene(
 
           this.visuals = drawScene(this, this.room, reducedMotion, cpCodes);
           this.prankGfx = this.add.graphics().setDepth(16);
-          this.enemyGfx = this.add.graphics().setDepth(18);
+          this.enemyGfx = this.add.graphics().setDepth(19);
           this.chaseGfx = this.add.graphics().setDepth(22);
-          this.slashGfx = this.add.graphics().setDepth(21);
+          this.slashSprite = this.add.image(0, 0, COMBAT_VFX_SHEET_KEY, 0)
+            .setOrigin(0.5, 0.5)
+            .setDepth(21)
+            .setVisible(false);
+
+          for (const enemy of this.enemies) {
+            const baseFrame = enemy.kind === 'bomb_slug' ? 8 : enemy.kind === 'prank_slug' ? 4 : 0;
+            const spr = this.add.image(enemy.x + enemy.width / 2, enemy.y + enemy.height + 1, ENEMY_SHEET_KEY, baseFrame)
+              .setOrigin(0.5, 1)
+              .setDepth(18);
+            this.enemySprites.set(enemy.id, spr);
+            if (enemy.kind === 'bomb_slug') {
+              const blast = this.add.image(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, COMBAT_VFX_SHEET_KEY, 8)
+                .setOrigin(0.5, 0.5)
+                .setDepth(20)
+                .setVisible(false);
+              this.blastSprites.set(enemy.id, blast);
+            }
+          }
+          for (const drone of this.drones) {
+            const spr = this.add.image(drone.x + drone.width / 2, drone.y + drone.height / 2, ENEMY_SHEET_KEY, 12)
+              .setOrigin(0.5, 0.5)
+              .setDepth(18);
+            this.droneSprites.set(drone.id, spr);
+          }
+          for (const mimic of this.mimics) {
+            const baseFrame = mimic.kind === 'mimic_crate' ? 0 : mimic.kind === 'runaway_sanity' ? 4 : 8;
+            const spr = this.add.image(mimic.x + mimic.width / 2, mimic.y + mimic.height + 2, MIMIC_SHEET_KEY, baseFrame)
+              .setOrigin(0.5, 1)
+              .setDepth(18)
+              .setVisible(mimic.kind !== 'fake_checkpoint');
+            this.mimicSprites.set(mimic.id, spr);
+          }
           this.chaseLabel = chaseMode
             ? this.add.text(0, 118, '凯尔希体检追捕中!', {
               fontFamily: "Bender, 'Source Han Sans SC', sans-serif",
@@ -472,7 +535,36 @@ export function createM3Scene(
             }).setOrigin(0.5).setDepth(15).setVisible(seenBefore);
             this.prankLabels.set(`scar:${floor.id}`, scar);
           }
+          let fakeCpSeq = 0;
           for (const mimic of this.mimics) {
+            if (mimic.kind === 'fake_checkpoint') {
+              fakeCpSeq += 1;
+              // 伪装态 100% 复用真实 PRTS 检查点贴图、橙色光晕与 CP 编号样式，触发后暴露为 THRM-EX 作业小车
+              const cpX = mimic.x + 1;
+              const cpY = mimic.y + 16;
+              const glow = this.add.image(cpX + 8, cpY + 5, TEX.glowOrb)
+                .setTint(THEME.orange)
+                .setDisplaySize(38, 38)
+                .setBlendMode(Phaser.BlendModes.ADD)
+                .setAlpha(0.32)
+                .setDepth(12);
+              const sprite = this.add.image(cpX, cpY, TEX.tiles, String(TILE_FRAME.checkpointOff))
+                .setOrigin(0, 0)
+                .setDepth(13);
+              this.fakeCpVisuals.set(mimic.id, { sprite, glow });
+              const fakeCode = chaseMode ? 'CP-05' : `CP-0${Math.min(9, 4 + fakeCpSeq)}`;
+              const tag = this.add.text(cpX + 8, cpY - 12, fakeCode, {
+                fontFamily: 'Bender, sans-serif',
+                fontSize: '8px',
+                fontStyle: 'bold',
+                color: '#f5b82e',
+                backgroundColor: '#0b1016b8',
+                padding: { x: 3, y: 1 },
+              }).setOrigin(0.5).setDepth(18);
+              tag.setData('fakeCode', fakeCode);
+              this.prankLabels.set(`mimic:${mimic.id}`, tag);
+              continue;
+            }
             const tag = this.add.text(mimic.x + mimic.width / 2, mimic.y - 10, '', {
               fontFamily: "Bender, 'Source Han Sans SC', monospace",
               fontSize: '7px',
@@ -942,16 +1034,30 @@ export function createM3Scene(
         }
 
         this.enemyGfx.clear();
+        const animTick = Math.floor(elapsedMs / 150);
         for (const enemy of this.enemies) {
+          const spr = this.enemySprites.get(enemy.id);
+          const blastSpr = this.blastSprites.get(enemy.id);
           if (enemy.blastFrames > 0) {
             const progress = 1 - enemy.blastFrames / COMBAT_RULES.bombBlastFrames;
+            const blastFrame = 8 + Math.min(3, Math.floor(progress * 4));
+            if (blastSpr) {
+              const sc = 1.15 + progress * 0.95;
+              blastSpr
+                .setPosition(Math.round(enemy.blastX), Math.round(enemy.blastY))
+                .setFrame(blastFrame)
+                .setScale(sc)
+                .setAlpha(Math.max(0.2, 1 - progress * 0.7))
+                .setVisible(true);
+            }
             const radius = 14 + progress * COMBAT_RULES.bombBlastRadius;
             const alpha = Math.max(0.1, 1 - progress);
-            this.enemyGfx.fillStyle(0xf97316, 0.28 * alpha).fillCircle(enemy.blastX, enemy.blastY, radius);
-            this.enemyGfx.lineStyle(3, 0xfb7185, 0.95 * alpha).strokeCircle(enemy.blastX, enemy.blastY, radius);
-            this.enemyGfx.lineStyle(1.5, 0xfef08a, 0.9 * alpha).strokeCircle(enemy.blastX, enemy.blastY, radius * 0.68);
+            this.enemyGfx.lineStyle(1.5, 0xfef08a, 0.75 * alpha).strokeCircle(enemy.blastX, enemy.blastY, radius);
+          } else if (blastSpr) {
+            blastSpr.setVisible(false);
           }
           if (!enemy.alive) {
+            if (spr) spr.setVisible(false);
             if (gymMode && enemy.respawnFrames > 0) {
               const cx = enemy.x + enemy.width / 2;
               const cy = enemy.y + enemy.height - 6;
@@ -961,190 +1067,250 @@ export function createM3Scene(
           }
           const x = Math.round(enemy.x);
           const y = Math.round(enemy.y);
+          const cx = x + Math.round(enemy.width / 2);
+          const footY = y + enemy.height + 1;
           const isBomb = enemy.kind === 'bomb_slug';
           const isPrank = enemy.kind === 'prank_slug';
-          const fuseBlink = isBomb && enemy.fuseFrames > 0 && enemy.fuseFrames % 6 < 3;
-          const flash = fuseBlink || (enemy.hitstunFrames > 0 && enemy.hitstunFrames % 4 < 2);
-          // 半像素源石虫程序占位：普通 / 整活突进 / 高能自爆源石虫
-          this.enemyGfx.fillStyle(0x05080d, 0.45).fillEllipse(x + 12, y + 16, 22, 5);
-          const shellColor = flash ? 0xffffff : isBomb ? 0x581c1c : isPrank ? 0x3a1c28 : 0x262d38;
-          const crystalColor = flash ? 0xfef08a : isBomb ? 0xf97316 : isPrank ? 0xfb7185 : 0xf59e0b;
-          this.enemyGfx.fillStyle(shellColor, 1)
-            .fillRoundedRect(x, y + 4, enemy.width, enemy.height - 4, 4);
-          this.enemyGfx.fillStyle(crystalColor, 1)
-            .fillRect(x + 5, y, 4, 5)
-            .fillRect(x + 11, y - 2, 4, 7)
-            .fillRect(x + 17, y + 1, 3, 4);
-          const eyeX = enemy.facing === 1 ? x + enemy.width - 6 : x + 3;
-          this.enemyGfx.fillStyle(isBomb ? 0xfef08a : isPrank ? 0xffd802 : 0x38bdf8, 1).fillRect(eyeX, y + 8, 3, 3);
+          const hitFlash = enemy.hitstunFrames > 0 && enemy.hitstunFrames % 4 < 2;
+
+          // 底部柔和接触投影
+          this.enemyGfx.fillStyle(0x05080d, 0.42).fillEllipse(cx, footY - 1, 26, 5);
+
+          if (spr) {
+            let frame = 0;
+            if (isBomb) {
+              if (enemy.fuseFrames > 0) {
+                frame = enemy.fuseFrames % 6 < 3 ? 11 : 10;
+              } else {
+                frame = 8 + (animTick % 2);
+              }
+            } else if (isPrank) {
+              frame = hitFlash ? 7 : enemy.prankTriggered ? 6 : 4 + (animTick % 2);
+            } else {
+              frame = hitFlash ? 3 : animTick % 3;
+            }
+            const jitterX = isBomb && enemy.fuseFrames > 0 && !reducedMotion
+              ? (enemy.fuseFrames % 4 < 2 ? -1 : 1)
+              : 0;
+            spr
+              .setPosition(cx + jitterX, footY)
+              .setFrame(frame)
+              .setFlipX(enemy.facing === -1)
+              .setTint(hitFlash && isBomb ? 0xffffff : 0xffffff)
+              .setVisible(true);
+            if (hitFlash && isBomb) {
+              spr.setTint(0xffffff);
+              spr.setTintFill();
+            } else {
+              spr.clearTint();
+            }
+          }
+
           if (isBomb && enemy.fuseFrames > 0) {
             const fuseRatio = enemy.fuseFrames / COMBAT_RULES.bombFuseFrames;
-            this.enemyGfx.lineStyle(1.5, 0xfb7185, 0.7).strokeCircle(x + 12, y + 8, COMBAT_RULES.bombBlastRadius * (1 - fuseRatio * 0.5));
-            this.enemyGfx.fillStyle(0xfef08a, 1).fillRect(x + 11, y - 13, 2, 6).fillRect(x + 11, y - 5, 2, 2);
+            this.enemyGfx.lineStyle(1.5, 0xfb7185, 0.72)
+              .strokeCircle(cx, y + 8, COMBAT_RULES.bombBlastRadius * (1 - fuseRatio * 0.45));
+            this.enemyGfx.fillStyle(0xfef08a, 1).fillRect(cx - 1, y - 15, 2, 6).fillRect(cx - 1, y - 7, 2, 2);
           } else if (enemy.prankTriggered) {
-            this.enemyGfx.fillStyle(0xffd802, 1).fillRect(x + 11, y - 12, 2, 6).fillRect(x + 11, y - 4, 2, 2);
+            this.enemyGfx.fillStyle(0xffd802, 1).fillRect(cx - 1, y - 14, 2, 6).fillRect(cx - 1, y - 6, 2, 2);
           }
           if (enemy.hp < enemy.maxHp) {
-            this.enemyGfx.fillStyle(0x0b1016, 0.85).fillRect(x + 2, y - 8, 20, 3);
-            this.enemyGfx.fillStyle(0xfb7185, 1).fillRect(x + 3, y - 7, Math.round((enemy.hp / enemy.maxHp) * 18), 1);
+            this.enemyGfx.fillStyle(0x0b1016, 0.85).fillRect(cx - 10, y - 11, 20, 3);
+            this.enemyGfx.fillStyle(0xfb7185, 1).fillRect(cx - 9, y - 10, Math.round((enemy.hp / enemy.maxHp) * 18), 1);
           }
         }
 
-        // 可露希尔失控无人机绘制
+        // 可露希尔原版蝙蝠无人机精灵渲染
         for (const drone of this.drones) {
+          const spr = this.droneSprites.get(drone.id);
           if (!drone.alive) {
+            if (spr) spr.setVisible(false);
             if (gymMode && drone.respawnFrames > 0) {
-              this.enemyGfx.lineStyle(1, 0x38bdf8, 0.45).strokeCircle(drone.x + drone.width / 2, drone.baseY + drone.height / 2, 8);
+              this.enemyGfx.lineStyle(1, 0x38bdf8, 0.45)
+                .strokeCircle(drone.x + drone.width / 2, drone.baseY + drone.height / 2, 8);
             }
             continue;
           }
           const dx = Math.round(drone.x);
           const dy = Math.round(drone.y);
+          const cx = dx + Math.round(drone.width / 2);
+          const cy = dy + Math.round(drone.height / 2);
           const flash = drone.hitstunFrames > 0 && drone.hitstunFrames % 4 < 2;
           const charging = drone.chargingFrames > 0;
-          // 顶部双旋翼
-          const rotorW = Math.floor(elapsedMs / 40) % 2 === 0 ? 9 : 5;
-          this.enemyGfx.fillStyle(0x94a3b8, 0.9)
-            .fillRect(dx + 2, dy - 3, rotorW, 2)
-            .fillRect(dx + drone.width - rotorW - 2, dy - 3, rotorW, 2);
-          // 机身外壳 + 扫描红/青眼
-          this.enemyGfx.fillStyle(flash ? 0xffffff : 0x1e293b, 1).fillRoundedRect(dx, dy, drone.width, drone.height, 4);
-          this.enemyGfx.lineStyle(1.5, charging ? 0xfbbf24 : 0x38bdf8, 0.95).strokeRoundedRect(dx, dy, drone.width, drone.height, 4);
-          const lensX = drone.facing === 1 ? dx + drone.width - 8 : dx + 4;
-          this.enemyGfx.fillStyle(charging ? 0xfbbf24 : 0xfb7185, 1).fillCircle(lensX + 2, dy + 9, charging ? 4 : 3);
+
+          if (spr) {
+            const frame = charging
+              ? (drone.chargingFrames < 8 ? 15 : 14)
+              : 12 + (Math.floor(elapsedMs / 110) % 2);
+            spr
+              .setPosition(cx, cy)
+              .setFrame(frame)
+              .setFlipX(drone.facing === -1)
+              .setVisible(true);
+            if (flash) {
+              spr.setTint(0xffffff);
+              spr.setTintFill();
+            } else {
+              spr.clearTint();
+            }
+          }
           if (charging) {
-            const chargeR = 6 + (drone.chargingFrames / COMBAT_RULES.droneChargeFrames) * 12;
-            this.enemyGfx.lineStyle(1.5, 0xfbbf24, 0.85).strokeCircle(dx + drone.width / 2, dy + drone.height / 2, chargeR);
+            const chargeR = 8 + (drone.chargingFrames / COMBAT_RULES.droneChargeFrames) * 12;
+            this.enemyGfx.lineStyle(1.5, 0xfbbf24, 0.85).strokeCircle(cx, cy, chargeR);
           }
           if (drone.hp < drone.maxHp) {
-            this.enemyGfx.fillStyle(0x0b1016, 0.85).fillRect(dx + 3, dy - 8, 20, 3);
-            this.enemyGfx.fillStyle(0x38bdf8, 1).fillRect(dx + 4, dy - 7, Math.round((drone.hp / drone.maxHp) * 18), 1);
+            this.enemyGfx.fillStyle(0x0b1016, 0.85).fillRect(cx - 10, dy - 11, 20, 3);
+            this.enemyGfx.fillStyle(0x38bdf8, 1).fillRect(cx - 9, dy - 10, Math.round((drone.hp / drone.maxHp) * 18), 1);
           }
         }
 
-        // 无人机能量弹 / 被猫爪拍回的弹反光球
-        for (const orb of this.orbs) {
-          const isPlayer = orb.owner === 'player';
-          this.enemyGfx.fillStyle(isPlayer ? 0x38bdf8 : 0xfb7185, 0.35).fillCircle(orb.x, orb.y, orb.radius + 4);
-          this.enemyGfx.fillStyle(isPlayer ? 0x7dd3fc : 0xf97316, 1).fillCircle(orb.x, orb.y, orb.radius);
-          this.enemyGfx.fillStyle(0xffffff, 0.95).fillCircle(orb.x, orb.y, Math.max(2, orb.radius - 3));
+        // 无人机能量弹 / 被猫爪拍回的弹反光球（复用半像素特效精灵池）
+        while (this.orbSpritePool.length < this.orbs.length) {
+          this.orbSpritePool.push(
+            this.add.image(0, 0, COMBAT_VFX_SHEET_KEY, 12).setOrigin(0.5, 0.5).setDepth(19).setVisible(false),
+          );
+        }
+        const orbTick = Math.floor(elapsedMs / 80) % 2;
+        for (let i = 0; i < this.orbSpritePool.length; i += 1) {
+          const sp = this.orbSpritePool[i];
+          const orb = this.orbs[i];
+          if (!orb) {
+            sp.setVisible(false);
+            continue;
+          }
+          const frame = orb.owner === 'player' ? 14 + orbTick : 12 + orbTick;
+          sp.setPosition(Math.round(orb.x), Math.round(orb.y)).setFrame(frame).setScale(0.75).setVisible(true);
         }
 
-        // 第三类整活怪：长腿源石箱 / 逃跑假理智液 / 火箭假检查点
+        // 第三类整活怪：罗德岛原版补给箱拟态怪 / 原版逃跑应急理智液 / PRTS 原版 THRM-EX 火箭
         for (const mimic of this.mimics) {
           const tag = this.prankLabels.get(`mimic:${mimic.id}`);
+          const cpVis = this.fakeCpVisuals.get(mimic.id);
+          const spr = this.mimicSprites.get(mimic.id);
           if (mimic.state === 'defeated') {
             if (tag) tag.setVisible(false);
+            if (spr) spr.setVisible(false);
+            if (cpVis) {
+              cpVis.sprite.setVisible(false);
+              cpVis.glow.setVisible(false);
+            }
             if (gymMode && mimic.respawnFrames > 0) {
-              this.enemyGfx.lineStyle(1, 0xfbbf24, 0.45).strokeCircle(mimic.baseX + mimic.width / 2, mimic.baseY + mimic.height / 2, 7);
+              this.enemyGfx.lineStyle(1, 0xfbbf24, 0.45)
+                .strokeCircle(mimic.baseX + mimic.width / 2, mimic.baseY + mimic.height / 2, 7);
             }
             continue;
           }
           const mx = Math.round(mimic.x);
           const my = Math.round(mimic.y);
+          const cx = mx + Math.round(mimic.width / 2);
+          const footY = my + mimic.height + 1;
           const flash = mimic.hitstunFrames > 0 && mimic.hitstunFrames % 4 < 2;
-          const stride = Math.round(Math.sin(mimic.legPhase) * 4);
+          const legTick = Math.floor(Math.abs(mimic.legPhase) / 2.2) % 2;
 
           if (mimic.kind === 'mimic_crate') {
             const awake = mimic.state !== 'disguised';
-            // 长腿动画
-            if (awake) {
-              this.enemyGfx.lineStyle(2, 0xfef08a, 1)
-                .lineBetween(mx + 6, my + mimic.height - 2, mx + 4 - stride, my + mimic.height + 5)
-                .lineBetween(mx + mimic.width - 6, my + mimic.height - 2, mx + mimic.width - 4 + stride, my + mimic.height + 5);
-            }
-            // 金黄源石箱体 + 菱形源石徽章
-            this.enemyGfx.fillStyle(flash ? 0xffffff : 0x78350f, 1).fillRoundedRect(mx, my, mimic.width, mimic.height, 3);
-            this.enemyGfx.lineStyle(1.5, awake ? 0xfb7185 : 0xfbbf24, 1).strokeRoundedRect(mx, my, mimic.width, mimic.height, 3);
-            this.enemyGfx.fillStyle(awake ? 0xfb7185 : 0xfde047, 1)
-              .fillTriangle(mx + 10, my + 3, mx + 15, my + 10, mx + 10, my + 17)
-              .fillTriangle(mx + 10, my + 3, mx + 5, my + 10, mx + 10, my + 17);
-            if (awake) {
-              // 呲牙怒眼
-              this.enemyGfx.fillStyle(0xffffff, 1).fillRect(mx + 4, my + 5, 4, 3).fillRect(mx + 12, my + 5, 4, 3);
-              this.enemyGfx.fillStyle(0x090d14, 1).fillRect(mx + 5, my + 6, 2, 2).fillRect(mx + 13, my + 6, 2, 2);
+            if (spr) {
+              const frame = !awake ? 0 : mimic.state === 'waking' ? 1 : 2 + legTick;
+              spr
+                .setPosition(cx, footY)
+                .setFrame(frame)
+                .setFlipX(mimic.facing === -1)
+                .setVisible(true);
+              if (flash) {
+                spr.setTint(0xffffff);
+                spr.setTintFill();
+              } else {
+                spr.clearTint();
+              }
             }
             if (tag) {
-              tag.setPosition(mx + mimic.width / 2, my - 8);
+              tag.setPosition(cx, my - 12);
               tag.setText(awake ? '咬你!' : '');
               tag.setColor('#fda4af');
               tag.setVisible(awake);
             }
           } else if (mimic.kind === 'runaway_sanity') {
             const fleeing = mimic.state !== 'disguised';
-            if (fleeing) {
-              this.enemyGfx.lineStyle(1.8, 0x7dd3fc, 1)
-                .lineBetween(mx + 5, my + mimic.height - 1, mx + 3 - stride, my + mimic.height + 5)
-                .lineBetween(mx + mimic.width - 5, my + mimic.height - 1, mx + mimic.width - 3 + stride, my + mimic.height + 5);
-            }
-            // 应急理智顶液瓶身（青蓝药水 + 瓶塞）
-            this.enemyGfx.fillStyle(0xe2e8f0, 1).fillRect(mx + 5, my, 6, 3);
-            this.enemyGfx.fillStyle(0x0c4a6e, 1).fillRoundedRect(mx + 2, my + 3, mimic.width - 4, mimic.height - 3, 3);
-            this.enemyGfx.fillStyle(0x38bdf8, 0.95).fillRect(mx + 4, my + 7, mimic.width - 8, mimic.height - 8);
-            this.enemyGfx.lineStyle(1.2, 0xbae6fd, 0.95).strokeRoundedRect(mx + 2, my + 3, mimic.width - 4, mimic.height - 3, 3);
-            if (fleeing) {
-              this.enemyGfx.fillStyle(0xffffff, 1).fillRect(mx + 4, my + 6, 3, 3).fillRect(mx + 9, my + 6, 3, 3);
+            if (spr) {
+              const frame = !fleeing ? 4 : 6 + legTick;
+              spr
+                .setPosition(cx, footY)
+                .setFrame(frame)
+                .setFlipX(mimic.facing === -1)
+                .setVisible(true);
+              if (flash) {
+                spr.setTint(0xffffff);
+                spr.setTintFill();
+              } else {
+                spr.clearTint();
+              }
             }
             if (tag) {
-              tag.setPosition(mx + mimic.width / 2, my - 9);
+              tag.setPosition(cx, my - 12);
               tag.setText(fleeing ? '别喝我!' : '');
               tag.setColor('#7dd3fc');
               tag.setVisible(fleeing);
             }
           } else {
-            // 假 PRTS 检查点柱（伪装成 CP-??，触发后尾部喷火冲天）
+            // 伪装检查点：未触发时完全显示真检查点贴图，触发后变形为 PRTS 原版 THRM-EX 喷火窜天
             const rocketing = mimic.state === 'rocketing';
-            this.enemyGfx.fillStyle(0x1e293b, 1).fillRect(mx + 3, my + 6, mimic.width - 6, mimic.height - 6);
-            this.enemyGfx.lineStyle(1.5, rocketing ? 0xfb7185 : 0xfbbf24, 1)
-              .strokeRect(mx + 3, my + 6, mimic.width - 6, mimic.height - 6);
-            this.enemyGfx.fillStyle(rocketing ? 0xf43f5e : 0x38bdf8, 1).fillCircle(mx + mimic.width / 2, my + 5, 5);
-            if (rocketing) {
-              const flameH = 10 + (Math.floor(elapsedMs / 35) % 2) * 5;
-              this.enemyGfx.fillStyle(0xf97316, 0.95)
-                .fillTriangle(mx + 4, my + mimic.height, mx + mimic.width / 2, my + mimic.height + flameH, mx + mimic.width - 4, my + mimic.height);
-              this.enemyGfx.fillStyle(0xfef08a, 1)
-                .fillTriangle(mx + 6, my + mimic.height, mx + mimic.width / 2, my + mimic.height + flameH * 0.6, mx + mimic.width - 6, my + mimic.height);
+            if (cpVis) {
+              cpVis.sprite.setVisible(!rocketing);
+              cpVis.glow.setVisible(!rocketing);
+            }
+            if (spr) {
+              if (rocketing) {
+                const rocketFrame = 8 + (Math.floor(elapsedMs / 55) % 4);
+                spr
+                  .setPosition(cx, footY + 4)
+                  .setFrame(rocketFrame)
+                  .setFlipX(false)
+                  .setVisible(true);
+              } else {
+                spr.setVisible(false);
+              }
             }
             if (tag) {
-              tag.setPosition(mx + mimic.width / 2, my - 8);
-              tag.setText(rocketing ? (mimic.exposedBySlash ? '被识破!' : 'FAKE-CP!') : 'CP-??');
-              tag.setColor(rocketing ? '#fda4af' : '#fde68a');
+              if (rocketing) {
+                tag.setPosition(cx, my - 14);
+                tag.setText(mimic.exposedBySlash ? 'THRM-EX 被识破!' : 'THRM-EX 升空!');
+                tag.setColor('#fed7aa');
+              } else {
+                const fakeCode = (tag.getData('fakeCode') as string) || 'CP-05';
+                tag.setPosition(mx + 9, my + 4);
+                tag.setText(fakeCode);
+                tag.setColor('#f5b82e');
+              }
               tag.setVisible(true);
             }
           }
         }
 
-        this.slashGfx.clear();
+        // M3 正式半像素猫爪挥击 / 空中下劈特效精灵
         const playerRect = { x: this.body.x, y: this.body.y, width: this.body.width, height: this.body.height };
         const box = getSlashHitbox(playerRect, this.combat);
-        if (!box) return;
-        const alpha = Math.min(1, this.combat.activeFrames / 5);
-        const cx = box.x + box.width / 2;
-        const cy = box.y + box.height / 2;
+        if (!box || !this.slashSprite) {
+          this.slashSprite?.setVisible(false);
+          return;
+        }
+        const elapsedSlash = COMBAT_RULES.slashActiveFrames - this.combat.activeFrames;
+        const stepIdx = Math.min(3, Math.floor((elapsedSlash / COMBAT_RULES.slashActiveFrames) * 4));
+        const cx = Math.round(box.x + box.width / 2);
+        const cy = Math.round(box.y + box.height / 2);
         if (this.combat.dir === 'down') {
-          this.slashGfx.fillStyle(0x38bdf8, 0.35 * alpha).fillEllipse(cx, cy + 2, box.width, box.height * 0.72);
-          this.slashGfx.lineStyle(3, 0x7dd3fc, 0.92 * alpha)
-            .beginPath()
-            .arc(cx, cy - 6, 14, Phaser.Math.DegToRad(20), Phaser.Math.DegToRad(160), false)
-            .strokePath();
-          this.slashGfx.lineStyle(1.5, 0xffffff, 0.95 * alpha)
-            .beginPath()
-            .arc(cx, cy - 4, 11, Phaser.Math.DegToRad(28), Phaser.Math.DegToRad(152), false)
-            .strokePath();
+          this.slashSprite
+            .setPosition(cx, cy + 2)
+            .setFrame(4 + stepIdx)
+            .setFlipX(this.movement.facing === -1)
+            .setScale(0.85)
+            .setVisible(true);
         } else {
-          const right = this.combat.dir === 'right';
-          this.slashGfx.fillStyle(0x38bdf8, 0.28 * alpha).fillEllipse(cx, cy, box.width * 0.9, box.height * 0.85);
-          const startDeg = right ? -65 : 115;
-          const endDeg = right ? 65 : 245;
-          const ox = right ? box.x + 2 : box.x + box.width - 2;
-          this.slashGfx.lineStyle(3, 0x7dd3fc, 0.92 * alpha)
-            .beginPath()
-            .arc(ox, cy, 22, Phaser.Math.DegToRad(startDeg), Phaser.Math.DegToRad(endDeg), false)
-            .strokePath();
-          this.slashGfx.lineStyle(1.5, 0xffffff, 0.95 * alpha)
-            .beginPath()
-            .arc(ox, cy, 18, Phaser.Math.DegToRad(startDeg + 8), Phaser.Math.DegToRad(endDeg - 8), false)
-            .strokePath();
+          this.slashSprite
+            .setPosition(cx + (this.combat.dir === 'right' ? 4 : -4), cy)
+            .setFrame(stepIdx)
+            .setFlipX(this.combat.dir === 'left')
+            .setScale(0.85)
+            .setVisible(true);
         }
       }
 
@@ -2021,6 +2187,7 @@ export function createM3Scene(
           justAirJumped: justAirJumped || decision.dashing,
           completed: next.status === 'complete',
           dtMs: RULES.stepMs,
+          attackDir: this.combat.activeFrames > 0 ? this.combat.dir : null,
         });
 
         if (next.status !== run.status) {

@@ -1,3 +1,4 @@
+import type { MimicSpawn } from '../core/mimics';
 import type { PrankSpawns } from '../core/pranks';
 import { parseRoom } from './level';
 import type { WorldRoom } from './ldtkWorld';
@@ -59,9 +60,7 @@ const CHASE_PRANKS: PrankSpawns = {
     { id: 'chase_dfloor_1', x: 24 * T, y: 24 * T, width: 48, height: 16 },
     { id: 'chase_dfloor_2', x: 66 * T, y: 24 * T, width: 48, height: 16 },
   ],
-  killerProps: [
-    { id: 'chase_kprop_1', x: 44 * T, y: 20 * T, width: 24, height: 20, style: 'safe_sign' },
-  ],
+  killerProps: [],
   popupSpikes: [
     { id: 'chase_pspike_1', x: 75 * T, y: 23 * T, width: 32, height: 16, triggerPadX: 16, triggerPadTop: 32 },
   ],
@@ -78,6 +77,11 @@ const CHASE_PRANKS: PrankSpawns = {
     },
   ],
 };
+
+// 追捕中途放置 1 座伪装成真检查点的 THRM-EX，逃命途中心态拉满
+const CHASE_MIMICS: readonly MimicSpawn[] = [
+  { id: 'chase_mimic_1', kind: 'fake_checkpoint', x: 43 * T, y: 24 * T - 32, minX: 42 * T, maxX: 44 * T },
+];
 
 export type ChaseCorridorData = Readonly<{
   room: WorldRoom;
@@ -101,6 +105,7 @@ export const CHASE_CORRIDOR: ChaseCorridorData = {
     level: parseRoom(CHASE_ROWS),
     movingPlatforms: [],
     exits: [],
+    mimics: CHASE_MIMICS,
     pranks: CHASE_PRANKS,
   },
 };
