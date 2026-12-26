@@ -134,6 +134,7 @@ const IDLE_INPUT: InputFrame = {
   left: false, right: false, up: false, down: false,
   jump: false, pressed: false, released: false,
   dash: false, dashPressed: false,
+  attack: false, attackPressed: false,
 };
 
 function simulateOpenJump(opts: {

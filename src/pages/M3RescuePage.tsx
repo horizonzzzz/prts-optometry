@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
 import type { ShopItemId, ShopPurchaseResult } from '../m3/core/shop';
 import type { StoryLine } from '../m3/core/story';
 import { M3Minimap } from '../m3/ui/M3Minimap';
 import { M3ShopModal } from '../m3/ui/M3ShopModal';
+import { GYM_ZONES } from '../m3/world/gymWarehouse';
 import { NORMAL_ROOM_COUNT, WORLD_ROOMS } from '../m3/world/worldMap';
 import itemDeviceIcon from '../../assets/m3/item-device.png?inline';
 import itemLmdIcon from '../../assets/m3/item-lmd.png?inline';
@@ -48,6 +49,8 @@ export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
 }
 
 export default function M3RescuePage() {
+  const location = useLocation();
+  const gymMode = new URLSearchParams(location.search).get('gym') === '1';
   const host = useRef<HTMLDivElement>(null);
   const playArea = useRef<HTMLElement>(null);
   const retry = useRef<HTMLButtonElement>(null);
@@ -66,6 +69,7 @@ export default function M3RescuePage() {
   const activeStory = run?.status === 'playing' && !modalOpen ? snapshot?.activeStory : undefined;
   const dashReady = Boolean(snapshot?.dashReady);
   const windActive = Boolean(snapshot?.windActive);
+  const gymWindEnabled = Boolean(snapshot?.gymWindEnabled);
   const nearClosure = Boolean(snapshot?.nearClosure);
   const nearVine = Boolean(snapshot?.nearVine);
   const active = ready && run?.status === 'playing' && !modalOpen;
@@ -128,9 +132,18 @@ export default function M3RescuePage() {
     let cancelled = false;
     let mounted: M3Scene | undefined;
     const controls = input.current;
-    void createM3Scene(host.current!, controls, (next) => {
-      if (!cancelled) setSnapshot(next);
-    }).then((next) => {
+    setReady(false);
+    setError(false);
+    setMapExpanded(false);
+    setShopOpen(false);
+    void createM3Scene(
+      host.current!,
+      controls,
+      (next) => {
+        if (!cancelled) setSnapshot(next);
+      },
+      gymMode ? { gymMode: true } : undefined,
+    ).then((next) => {
       if (cancelled) { next.destroy(); return; }
       mounted = next;
       scene.current = next;
@@ -155,7 +168,7 @@ export default function M3RescuePage() {
       mounted?.destroy();
       scene.current = null;
     };
-  }, []);
+  }, [gymMode]);
 
   useEffect(() => {
     if (run && run.status !== 'playing') {
@@ -249,7 +262,9 @@ export default function M3RescuePage() {
             <nav className="m3-tools" aria-label="游戏选项">
               <Link to="/index" className="m3-tool" aria-label="返回游戏菜单">‹</Link>
               <button type="button" className="m3-tool" onClick={toggleFullscreen} aria-label="切换全屏">⛶</button>
-              <button type="button" className="m3-tool m3-tool--map" onClick={toggleMap} aria-label="切换战术地图">M</button>
+              {!gymMode && (
+                <button type="button" className="m3-tool m3-tool--map" onClick={toggleMap} aria-label="切换战术地图">M</button>
+              )}
               <button
                 type="button"
                 className={`m3-tool m3-tool--audio ${muted ? 'm3-tool--muted' : ''}`}
@@ -260,9 +275,51 @@ export default function M3RescuePage() {
               >
                 {muted ? '✕' : '♪'}
               </button>
-              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动 · 空格 / Z / ↑ 跳跃<br />W / S / ↓ 攀爬藤蔓与缆网 · Shift / K / X 工程冲刺<br />E / F 与可露希尔交易 · M / Tab 战术地图<br />先救极境拿二段跳、找可露希尔领冲刺并逛采购部，再去训练室领棘刺「至高之术」，最终冲上露天甲板救回真博士！</p></details>
+              <Link
+                to={gymMode ? '/m3' : '/m3?gym=1'}
+                className={`m3-tool m3-tool--gym ${gymMode ? 'm3-tool--gym-on' : ''}`}
+                aria-label={gymMode ? '返回正式主线' : '进入实验大仓库'}
+                title={gymMode ? '返回正式主线' : '进入实验大仓库'}
+              >
+                {gymMode ? '主' : 'G'}
+              </Link>
+              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动 · 空格 / Z / ↑ 跳跃<br />S / ↓ 蹲下与下劈方向 · J / C 猫爪挥击（空中 ↓+攻击 下劈弹跳）<br />W / S / ↓ 攀爬藤蔓与缆网 · Shift / K / X 工程冲刺<br />E / F 与可露希尔交易 · M / Tab 战术地图 · 右侧 G 键进出实验大仓库</p></details>
             </nav>
-            {ready && run?.status === 'playing' && (
+            {gymMode && ready && (
+              <div className="m3-gym-bar" role="region" aria-label="实验大仓库快捷条">
+                <div className="m3-gym-bar__row">
+                  <button type="button" className={`m3-gym-btn ${run?.hasDoubleJump ? 'm3-gym-btn--on' : ''}`} onClick={() => scene.current?.gymToggleDoubleJump?.()}>
+                    二段跳 {run?.hasDoubleJump ? '开' : '关'}
+                  </button>
+                  <button type="button" className={`m3-gym-btn ${run?.hasDash ? 'm3-gym-btn--on' : ''}`} onClick={() => scene.current?.gymToggleDash?.()}>
+                    冲刺 {run?.hasDash ? '开' : '关'}
+                  </button>
+                  <button type="button" className={`m3-gym-btn ${gymWindEnabled ? 'm3-gym-btn--warn' : ''}`} onClick={() => scene.current?.gymToggleWind?.()}>
+                    逆风 {gymWindEnabled ? '开' : '关'}
+                  </button>
+                  <button type="button" className="m3-gym-btn" onClick={() => scene.current?.gymResetTargets?.()}>
+                    重置机关/怪
+                  </button>
+                </div>
+                <div className="m3-gym-bar__row m3-gym-bar__zones">
+                  {GYM_ZONES.map((zone) => (
+                    <button
+                      key={zone.id}
+                      type="button"
+                      className={`m3-gym-btn m3-gym-btn--zone ${zone.id.startsWith('C') || zone.id.startsWith('T') ? 'm3-gym-btn--combat' : ''}`}
+                      title={zone.label}
+                      onClick={() => {
+                        scene.current?.gymTeleport?.(zone.id);
+                        playArea.current?.focus({ preventScroll: true });
+                      }}
+                    >
+                      {zone.id}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {!gymMode && ready && run?.status === 'playing' && (
               <M3Minimap
                 run={run}
                 playerNorm={snapshot?.playerNorm}
@@ -345,23 +402,23 @@ export default function M3RescuePage() {
                   onPointerCancel={(event) => release(event, 'up')} onLostPointerCapture={(event) => release(event, 'up')}>
                   ▲
                 </button>
-                <button type="button" className="m3-control m3-control--climb" aria-label="下爬"
-                  onPointerDown={(event) => press(event, 'down')} onPointerUp={(event) => release(event, 'down')}
-                  onPointerCancel={(event) => release(event, 'down')} onLostPointerCapture={(event) => release(event, 'down')}>
-                  ▼
-                </button>
               </div>
             )}
             <div className="m3-controls m3-controls--move" aria-label="移动控制">
-              {(['left', 'right'] as const).map((action) => <button key={action} type="button"
-                className="m3-control m3-control--move-button" disabled={!active}
-                aria-label={{ left: '左移', right: '右移' }[action]}
+              {(['left', 'down', 'right'] as const).map((action) => <button key={action} type="button"
+                className={`m3-control m3-control--move-button ${action === 'down' ? 'm3-control--down' : ''}`} disabled={!active}
+                aria-label={{ left: '左移', down: '向下/下劈方向', right: '右移' }[action]}
                 onPointerDown={(event) => press(event, action)} onPointerUp={(event) => release(event, action)}
                 onPointerCancel={(event) => release(event, action)} onLostPointerCapture={(event) => release(event, action)}>
-                {action === 'left' ? '←' : '→'}
+                {{ left: '←', down: '↓', right: '→' }[action]}
               </button>)}
             </div>
             <div className="m3-controls m3-controls--jump" aria-label="动作控制">
+              <button type="button" className="m3-control m3-control--attack" disabled={!active} aria-label="猫爪攻击"
+                onPointerDown={(event) => press(event, 'attack')} onPointerUp={(event) => release(event, 'attack')}
+                onPointerCancel={(event) => release(event, 'attack')} onLostPointerCapture={(event) => release(event, 'attack')}>
+                攻击 ⚔
+              </button>
               {run?.hasDash && (
                 <button type="button" className={`m3-control m3-control--dash ${dashReady ? '' : 'm3-control--cooling'}`}
                   disabled={!active} aria-label="冲刺"
@@ -444,7 +501,7 @@ export default function M3RescuePage() {
             </div>
           </div>
         </section>
-        <p className="m3-instructions" id="m3-instructions">M3 营救行动。方向键 / A·D 移动，W / S / ↓ 攀爬藤蔓，空格 / Z / ↑ 跳跃，Shift / K / X 冲刺，E / F 打开可露希尔商店，M / Tab 打开罗德岛战术地图；触屏使用屏幕按钮。探索 12 个互联区域与隐藏房间、解锁能力、收集至纯源石并救下真博士。</p>
+        <p className="m3-instructions" id="m3-instructions">M3 营救行动。方向键 / A·D 移动，W / S / ↓ 攀爬与下劈方向，空格 / Z / ↑ 跳跃，J / C 猫爪攻击（空中 ↓+攻击 下劈弹跳），Shift / K / X 冲刺，E / F 打开可露希尔商店，M / Tab 打开罗德岛战术地图；触屏使用屏幕按钮。</p>
       </div>
     </main>
   );

@@ -19,11 +19,44 @@ import catSheetUrl from '../../assets/m3/m3-cat-sheet.png';
 import npcsExtraSheetUrl from '../../assets/m3/npcs-extra-sheet.png';
 import npcsSheetUrl from '../../assets/m3/npcs-sheet.png';
 import { createCatAnimState, updateCatAnim, type CatAnimState } from './core/animation';
+import {
+  COMBAT_RULES,
+  createClosureDrone,
+  createCombatState,
+  createPatrolEnemy,
+  getSlashHitbox,
+  isPlayerInBlast,
+  markBlastHitPlayer,
+  resolvePlayerOrbsOnTargets,
+  resolveSlashOnDronesAndOrbs,
+  resolveSlashOnEnemies,
+  stepClosureDrones,
+  stepCombat,
+  stepPatrolEnemy,
+  stepProjectiles,
+  type ClosureDrone,
+  type CombatState,
+  type EnergyProjectile,
+  type PatrolEnemy,
+} from './core/combat';
+import {
+  createMimicCreature,
+  resolveSlashOnMimics,
+  stepMimics,
+  type MimicCreature,
+} from './core/mimics';
+import {
+  createPrankWorldState,
+  stepPrankWorld,
+  triggerDropFloor,
+  type PrankWorldState,
+} from './core/pranks';
 import type { GameInput } from './core/input';
 import { createFixedLoop } from './core/loop';
 import { createMovement, decideMovement } from './core/movement';
 import {
   activateRoomCheckpoint,
+  addLmd,
   applyDamage,
   collectLmdById,
   collectOriginiteById,
@@ -75,6 +108,7 @@ import {
 } from './render/drawScene';
 import { createM3Audio } from './render/m3Audio';
 import { THEME } from './render/theme';
+import { GYM_WAREHOUSE, GYM_ZONES } from './world/gymWarehouse';
 import { overlaps } from './world/level';
 import {
   getRoom,
@@ -96,6 +130,12 @@ export type M3SceneSnapshot = Readonly<{
   nearVine?: boolean;
   prtsScareAt?: number;
   playerNorm?: Readonly<{ x: number; y: number }>;
+  gymMode?: boolean;
+  gymWindEnabled?: boolean;
+}>;
+
+export type M3SceneOptions = Readonly<{
+  gymMode?: boolean;
 }>;
 
 export type M3Scene = {
@@ -105,6 +145,11 @@ export type M3Scene = {
   unlockAudio?(): void;
   setMuted?(muted: boolean): void;
   buyItem?(itemId: ShopItemId): ShopPurchaseResult;
+  gymToggleDoubleJump?(): void;
+  gymToggleDash?(): void;
+  gymToggleWind?(): void;
+  gymTeleport?(zoneId: string): void;
+  gymResetTargets?(): void;
   destroy(): void;
 };
 
@@ -186,7 +231,9 @@ export function createM3Scene(
   host: HTMLDivElement,
   input: GameInput,
   onStatus: (snapshot: M3SceneSnapshot) => void,
+  options?: M3SceneOptions,
 ): Promise<M3Scene> {
+  const gymMode = Boolean(options?.gymMode);
   const reducedMotion = typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -197,7 +244,18 @@ export function createM3Scene(
     let paused = false;
 
     // 跨房间持久状态留在场景外层，切房 restart 时不会丢失
-    let run: Run = createRun(TOTAL_ORIGINITE_COUNT);
+    let run: Run = gymMode
+      ? {
+        ...createRun(TOTAL_ORIGINITE_COUNT),
+        hasDoubleJump: true,
+        hasDash: true,
+        shield: 1,
+        sectionTitle: GYM_WAREHOUSE.room.title,
+        currentRoomId: GYM_WAREHOUSE.room.id,
+      }
+      : createRun(TOTAL_ORIGINITE_COUNT);
+    let gymWindEnabled = false;
+    let gymAnchor = { x: GYM_ZONES[0].x, y: GYM_ZONES[0].y };
     let storyFeed: StoryFeed = createStoryFeed();
     let elapsedMs = 0;
     let prtsScareAt: number | undefined;
@@ -218,6 +276,22 @@ export function createM3Scene(
       private movingRuntimes: MovingPlatformRuntime[] = [];
       private springCooldowns: number[] = [];
       private movement = createMovement();
+      private combat: CombatState = createCombatState();
+      private enemies: PatrolEnemy[] = [];
+      private drones: ClosureDrone[] = [];
+      private mimics: MimicCreature[] = [];
+      private orbs: EnergyProjectile[] = [];
+      private orbSeq = 0;
+      private pranks: PrankWorldState = createPrankWorldState({
+        dropFloors: [],
+        killerProps: [],
+        popupSpikes: [],
+        flyingSpikes: [],
+      });
+      private prankGfx!: Phaser.GameObjects.Graphics;
+      private prankLabels = new Map<string, Phaser.GameObjects.Text>();
+      private slashGfx!: Phaser.GameObjects.Graphics;
+      private enemyGfx!: Phaser.GameObjects.Graphics;
       private animState: CatAnimState = createCatAnimState();
       private invulnTimerMs = 0;
       private knockbackTimerMs = 0;
@@ -273,14 +347,26 @@ export function createM3Scene(
         if (disposed) return;
         try {
           activeSceneRef = this;
-          const initial = getInitialSpawn();
+          const initial = gymMode
+            ? { roomId: GYM_WAREHOUSE.room.id, x: GYM_ZONES[0].x, y: GYM_ZONES[0].y }
+            : getInitialSpawn();
           const roomId: RoomId = data?.roomId ?? initial.roomId;
           const spawnX = data?.spawnX ?? initial.x;
           const spawnY = data?.spawnY ?? initial.y;
-          this.room = getRoom(roomId);
+          this.room = gymMode ? GYM_WAREHOUSE.room : getRoom(roomId);
           const level = this.room.level;
 
           this.movement = createMovement();
+          this.combat = createCombatState();
+          this.enemies = gymMode ? GYM_WAREHOUSE.enemies.map(createPatrolEnemy) : [];
+          this.drones = gymMode ? GYM_WAREHOUSE.drones.map(createClosureDrone) : [];
+          this.mimics = gymMode ? GYM_WAREHOUSE.mimics.map(createMimicCreature) : [];
+          this.orbs = [];
+          this.orbSeq = 0;
+          this.pranks = gymMode
+            ? createPrankWorldState(GYM_WAREHOUSE.pranks)
+            : createPrankWorldState({ dropFloors: [], killerProps: [], popupSpikes: [], flyingSpikes: [] });
+          this.prankLabels.clear();
           this.animState = createCatAnimState();
           if (data?.facing) {
             this.movement.facing = data.facing;
@@ -309,6 +395,61 @@ export function createM3Scene(
           });
 
           this.visuals = drawScene(this, this.room, reducedMotion, cpCodes);
+          this.prankGfx = this.add.graphics().setDepth(16);
+          this.enemyGfx = this.add.graphics().setDepth(18);
+          this.slashGfx = this.add.graphics().setDepth(21);
+
+          for (const prop of this.pranks.killerProps) {
+            const label = this.add.text(prop.x + prop.width / 2, prop.y + prop.height / 2, 'SAFE', {
+              fontFamily: "Bender, 'Source Han Sans SC', monospace",
+              fontSize: '7px',
+              fontStyle: 'bold',
+              color: '#bbf7d0',
+            }).setOrigin(0.5).setDepth(17);
+            this.prankLabels.set(prop.id, label);
+          }
+          for (const floor of this.pranks.dropFloors) {
+            const scar = this.add.text(floor.x + floor.width / 2, floor.baseY + 8, '螺丝没拧紧', {
+              fontFamily: "SourceHan, 'Noto Sans SC', sans-serif",
+              fontSize: '7px',
+              color: '#fde68a',
+            }).setOrigin(0.5).setDepth(15).setVisible(false);
+            this.prankLabels.set(`scar:${floor.id}`, scar);
+          }
+          for (const mimic of this.mimics) {
+            const tag = this.add.text(mimic.x + mimic.width / 2, mimic.y - 10, '', {
+              fontFamily: "Bender, 'Source Han Sans SC', monospace",
+              fontSize: '7px',
+              fontStyle: 'bold',
+              color: '#fef08a',
+            }).setOrigin(0.5).setDepth(19).setVisible(false);
+            this.prankLabels.set(`mimic:${mimic.id}`, tag);
+          }
+
+          // 实验大仓库内绘制 A1~T2 编号铭牌，做到“可见即可得”
+          if (gymMode) {
+            const signGfx = this.add.graphics().setDepth(9);
+            for (const zone of GYM_ZONES) {
+              const bx = Math.max(24, zone.x - 16);
+              const by = 82;
+              const isCombat = zone.id.startsWith('C') || zone.id.startsWith('T');
+              const isMech = zone.id.startsWith('B');
+              const accent = isCombat ? 0xfb7185 : isMech ? 0xffd802 : 0x38bdf8;
+              signGfx.fillStyle(0x0b1016, 0.78).fillRect(bx, by, 134, 34);
+              signGfx.fillStyle(accent, 0.95).fillRect(bx, by, 3, 34);
+              this.add.text(bx + 7, by + 4, zone.label, {
+                fontFamily: "Bender, 'Source Han Sans SC', sans-serif",
+                fontSize: '10px',
+                fontStyle: 'bold',
+                color: isCombat ? '#fda4af' : isMech ? '#fde68a' : '#7dd3fc',
+              }).setDepth(9);
+              this.add.text(bx + 7, by + 18, zone.desc.slice(0, 15), {
+                fontFamily: "SourceHan, 'Noto Sans SC', sans-serif",
+                fontSize: '8px',
+                color: '#cbd5e1',
+              }).setDepth(9);
+            }
+          }
 
           this.movingRuntimes = this.room.movingPlatforms.map((def, index) => ({
             index,
@@ -322,7 +463,8 @@ export function createM3Scene(
           this.player = this.add.rectangle(spawnX, spawnY, RULES.bodyWidth, RULES.bodyHeight, 0, 0).setOrigin(0);
           this.physics.add.existing(this.player);
           this.body = this.player.body as Phaser.Physics.Arcade.Body;
-          this.body.setAllowGravity(true).setMaxVelocity(1000, RULES.maxFall * 60);
+          // 纵向 maxVelocity 留出弹簧 -768px/s 上升空间，下落终速在 fixedStep 里单向钳制为 +RULES.maxFall*60
+          this.body.setAllowGravity(true).setMaxVelocity(1000, 1000);
           this.body.setCollideWorldBounds(true);
 
           world.setBounds(0, -RULES.height, level.width, level.height * 3, true, true, false, false);
@@ -489,8 +631,8 @@ export function createM3Scene(
           });
 
           if (!resolved) {
-            this.triggerNarrative('start');
-          } else if (this.room.enterStory) {
+            if (!gymMode) this.triggerNarrative('start');
+          } else if (this.room.enterStory && !gymMode) {
             this.triggerNarrative(this.room.enterStory);
           }
           this.emitSnapshot(true);
@@ -521,6 +663,29 @@ export function createM3Scene(
                 }
                 return res;
               },
+              gymToggleDoubleJump: () => {
+                if (!gymMode) return;
+                run = { ...run, hasDoubleJump: !run.hasDoubleJump };
+                activeSceneRef?.emitSnapshot(true);
+              },
+              gymToggleDash: () => {
+                if (!gymMode) return;
+                run = { ...run, hasDash: !run.hasDash };
+                activeSceneRef?.emitSnapshot(true);
+              },
+              gymToggleWind: () => {
+                if (!gymMode) return;
+                gymWindEnabled = !gymWindEnabled;
+                activeSceneRef?.emitSnapshot(true);
+              },
+              gymTeleport: (zoneId: string) => {
+                if (!gymMode) return;
+                activeSceneRef?.teleportToGymZone(zoneId);
+              },
+              gymResetTargets: () => {
+                if (!gymMode) return;
+                activeSceneRef?.resetGymTargets();
+              },
               destroy: () => {
                 disposed = true;
                 input.clear();
@@ -544,8 +709,346 @@ export function createM3Scene(
       }
 
       private isWindActive(): boolean {
+        if (gymMode) return gymWindEnabled;
         if (!this.room.hasWind) return false;
         return (elapsedMs % WIND_CYCLE_MS) >= WIND_ACTIVE_START_MS;
+      }
+
+      teleportToGymZone(zoneId: string) {
+        const zone = GYM_ZONES.find((z) => z.id === zoneId);
+        if (!zone || !this.body) return;
+        gymAnchor = { x: zone.x, y: zone.y };
+        this.player.setPosition(zone.x, zone.y);
+        this.body.position.set(zone.x, zone.y);
+        this.body.setVelocity(0, 0);
+        this.body.setAllowGravity(true);
+        this.movement = createMovement();
+        this.combat = createCombatState();
+        this.invulnTimerMs = 200;
+        this.knockbackTimerMs = 0;
+        this.cameras.main.centerOn(zone.x + RULES.bodyWidth / 2, zone.y + RULES.bodyHeight / 2);
+        this.emitSnapshot(true);
+      }
+
+      resetGymTargets() {
+        run = {
+          ...run,
+          status: 'playing',
+          hp: run.maxHp,
+          shield: Math.max(1, run.shield),
+          hitFakeGoal: false,
+        };
+        storyFeed = createStoryFeed();
+        collectedSanity.clear();
+        collectedShield.clear();
+        this.scene.restart({
+          roomId: this.room.id,
+          spawnX: gymAnchor.x,
+          spawnY: gymAnchor.y,
+          facing: this.movement.facing,
+        });
+      }
+
+      private drawCombatVisuals() {
+        this.prankGfx.clear();
+
+        // 1. 诈尸塌陷地板（与普通甲板几乎一致，塌落后留下吐槽标语）
+        for (const floor of this.pranks.dropFloors) {
+          const scarLabel = this.prankLabels.get(`scar:${floor.id}`);
+          if (scarLabel) scarLabel.setVisible(floor.scarShown && floor.state !== 'intact');
+          if (floor.state === 'gone') continue;
+          const jitterX = floor.state === 'shaking' && !reducedMotion ? (floor.timerFrames % 2 === 0 ? -1 : 1) : 0;
+          const fx = Math.round(floor.x + jitterX);
+          const fy = Math.round(floor.y);
+          const tiles = Math.max(1, Math.round(floor.width / RULES.tile));
+          for (let i = 0; i < tiles; i += 1) {
+            const tx = fx + i * RULES.tile;
+            this.prankGfx.fillStyle(0x1e2b38, 1).fillRect(tx, fy, RULES.tile, floor.height);
+            this.prankGfx.fillStyle(0x3a4e63, 1).fillRect(tx, fy, RULES.tile, 2);
+            this.prankGfx.lineStyle(1, 0x0f1822, 0.9).strokeRect(tx + 0.5, fy + 0.5, RULES.tile - 1, floor.height - 1);
+            this.prankGfx.fillStyle(floor.state === 'intact' ? 0x38bdf8 : 0xfbbf24, 0.85)
+              .fillRect(tx + 5, fy + 7, 6, 2);
+          }
+        }
+
+        // 2. 翻脸杀手安全牌（平时绿牌 SAFE，一碰翻脸爆刺 SAFE?）
+        for (const prop of this.pranks.killerProps) {
+          const px = Math.round(prop.x);
+          const py = Math.round(prop.y);
+          const revealed = prop.state === 'revealed';
+          const pulse = revealed && prop.revealFrames > 0 ? 2 : 0;
+          this.prankGfx.fillStyle(revealed ? 0x450a0a : 0x064e3b, 0.95)
+            .fillRoundedRect(px - pulse, py - pulse, prop.width + pulse * 2, prop.height + pulse * 2, 3);
+          this.prankGfx.lineStyle(1.5, revealed ? 0xfb7185 : 0x4ade80, 0.95)
+            .strokeRoundedRect(px - pulse, py - pulse, prop.width + pulse * 2, prop.height + pulse * 2, 3);
+          if (revealed) {
+            // 四面爆出尖刺
+            this.prankGfx.fillStyle(0xfb7185, 1);
+            for (let sx = px + 3; sx < px + prop.width - 3; sx += 6) {
+              this.prankGfx.fillTriangle(sx, py, sx + 3, py - 6, sx + 6, py);
+              this.prankGfx.fillTriangle(sx, py + prop.height, sx + 3, py + prop.height + 6, sx + 6, py + prop.height);
+            }
+            this.prankGfx.fillTriangle(px, py + 4, px - 6, py + prop.height / 2, px, py + prop.height - 4);
+            this.prankGfx.fillTriangle(px + prop.width, py + 4, px + prop.width + 6, py + prop.height / 2, px + prop.width, py + prop.height - 4);
+          }
+          const label = this.prankLabels.get(prop.id);
+          if (label) {
+            label.setText(revealed ? 'SAFE?' : 'SAFE');
+            label.setColor(revealed ? '#fecdd3' : '#bbf7d0');
+          }
+        }
+
+        // 3. 诱饵突刺（藏于地面，触发瞬间弹出）
+        for (const spike of this.pranks.popupSpikes) {
+          const sx = Math.round(spike.x);
+          const sy = Math.round(spike.y);
+          if (spike.state === 'hidden') {
+            this.prankGfx.fillStyle(0x475569, 0.55).fillRect(sx + 1, sy + spike.height - 2, spike.width - 2, 2);
+            continue;
+          }
+          const h = Math.max(4, Math.round((spike.height - 2) * spike.extendRatio));
+          const count = Math.max(2, Math.round(spike.width / 8));
+          const step = spike.width / count;
+          this.prankGfx.fillStyle(spike.state === 'arming' ? 0xfbbf24 : 0xfb7185, 1);
+          for (let i = 0; i < count; i += 1) {
+            const x0 = sx + i * step;
+            this.prankGfx.fillTriangle(
+              x0 + 1, sy + spike.height,
+              x0 + step / 2, sy + spike.height - h,
+              x0 + step - 1, sy + spike.height,
+            );
+          }
+        }
+
+        // 4. I Wanna 横飞/冲天突袭刺
+        for (const spike of this.pranks.flyingSpikes) {
+          if (spike.state === 'gone') continue;
+          const fx = Math.round(spike.x);
+          const fy = Math.round(spike.y);
+          const cx = fx + spike.width / 2;
+          const cy = fy + spike.height / 2;
+          if (spike.state === 'flying') {
+            this.prankGfx.fillStyle(0xfb7185, 0.28);
+            if (spike.dir === 'left') this.prankGfx.fillRect(fx + spike.width, fy + 4, 18, 8);
+            else if (spike.dir === 'right') this.prankGfx.fillRect(fx - 18, fy + 4, 18, 8);
+            else this.prankGfx.fillRect(fx + 4, fy + spike.height, 8, 18);
+          }
+          this.prankGfx.fillStyle(spike.state === 'flying' ? 0xf43f5e : 0xe11d48, 1);
+          if (spike.dir === 'left') {
+            this.prankGfx.fillTriangle(fx, cy, fx + spike.width, fy + 2, fx + spike.width, fy + spike.height - 2);
+          } else if (spike.dir === 'right') {
+            this.prankGfx.fillTriangle(fx + spike.width, cy, fx, fy + 2, fx, fy + spike.height - 2);
+          } else {
+            this.prankGfx.fillTriangle(cx, fy, fx + 2, fy + spike.height, fx + spike.width - 2, fy + spike.height);
+          }
+          this.prankGfx.fillStyle(0xffe4e6, 0.9).fillCircle(cx, cy, 2);
+        }
+
+        this.enemyGfx.clear();
+        for (const enemy of this.enemies) {
+          if (enemy.blastFrames > 0) {
+            const progress = 1 - enemy.blastFrames / COMBAT_RULES.bombBlastFrames;
+            const radius = 14 + progress * COMBAT_RULES.bombBlastRadius;
+            const alpha = Math.max(0.1, 1 - progress);
+            this.enemyGfx.fillStyle(0xf97316, 0.28 * alpha).fillCircle(enemy.blastX, enemy.blastY, radius);
+            this.enemyGfx.lineStyle(3, 0xfb7185, 0.95 * alpha).strokeCircle(enemy.blastX, enemy.blastY, radius);
+            this.enemyGfx.lineStyle(1.5, 0xfef08a, 0.9 * alpha).strokeCircle(enemy.blastX, enemy.blastY, radius * 0.68);
+          }
+          if (!enemy.alive) {
+            if (gymMode && enemy.respawnFrames > 0) {
+              const cx = enemy.x + enemy.width / 2;
+              const cy = enemy.y + enemy.height - 6;
+              this.enemyGfx.lineStyle(1, 0x38bdf8, 0.5).strokeCircle(cx, cy, 6);
+            }
+            continue;
+          }
+          const x = Math.round(enemy.x);
+          const y = Math.round(enemy.y);
+          const isBomb = enemy.kind === 'bomb_slug';
+          const isPrank = enemy.kind === 'prank_slug';
+          const fuseBlink = isBomb && enemy.fuseFrames > 0 && enemy.fuseFrames % 6 < 3;
+          const flash = fuseBlink || (enemy.hitstunFrames > 0 && enemy.hitstunFrames % 4 < 2);
+          // 半像素源石虫程序占位：普通 / 整活突进 / 高能自爆源石虫
+          this.enemyGfx.fillStyle(0x05080d, 0.45).fillEllipse(x + 12, y + 16, 22, 5);
+          const shellColor = flash ? 0xffffff : isBomb ? 0x581c1c : isPrank ? 0x3a1c28 : 0x262d38;
+          const crystalColor = flash ? 0xfef08a : isBomb ? 0xf97316 : isPrank ? 0xfb7185 : 0xf59e0b;
+          this.enemyGfx.fillStyle(shellColor, 1)
+            .fillRoundedRect(x, y + 4, enemy.width, enemy.height - 4, 4);
+          this.enemyGfx.fillStyle(crystalColor, 1)
+            .fillRect(x + 5, y, 4, 5)
+            .fillRect(x + 11, y - 2, 4, 7)
+            .fillRect(x + 17, y + 1, 3, 4);
+          const eyeX = enemy.facing === 1 ? x + enemy.width - 6 : x + 3;
+          this.enemyGfx.fillStyle(isBomb ? 0xfef08a : isPrank ? 0xffd802 : 0x38bdf8, 1).fillRect(eyeX, y + 8, 3, 3);
+          if (isBomb && enemy.fuseFrames > 0) {
+            const fuseRatio = enemy.fuseFrames / COMBAT_RULES.bombFuseFrames;
+            this.enemyGfx.lineStyle(1.5, 0xfb7185, 0.7).strokeCircle(x + 12, y + 8, COMBAT_RULES.bombBlastRadius * (1 - fuseRatio * 0.5));
+            this.enemyGfx.fillStyle(0xfef08a, 1).fillRect(x + 11, y - 13, 2, 6).fillRect(x + 11, y - 5, 2, 2);
+          } else if (enemy.prankTriggered) {
+            this.enemyGfx.fillStyle(0xffd802, 1).fillRect(x + 11, y - 12, 2, 6).fillRect(x + 11, y - 4, 2, 2);
+          }
+          if (enemy.hp < enemy.maxHp) {
+            this.enemyGfx.fillStyle(0x0b1016, 0.85).fillRect(x + 2, y - 8, 20, 3);
+            this.enemyGfx.fillStyle(0xfb7185, 1).fillRect(x + 3, y - 7, Math.round((enemy.hp / enemy.maxHp) * 18), 1);
+          }
+        }
+
+        // 可露希尔失控无人机绘制
+        for (const drone of this.drones) {
+          if (!drone.alive) {
+            if (gymMode && drone.respawnFrames > 0) {
+              this.enemyGfx.lineStyle(1, 0x38bdf8, 0.45).strokeCircle(drone.x + drone.width / 2, drone.baseY + drone.height / 2, 8);
+            }
+            continue;
+          }
+          const dx = Math.round(drone.x);
+          const dy = Math.round(drone.y);
+          const flash = drone.hitstunFrames > 0 && drone.hitstunFrames % 4 < 2;
+          const charging = drone.chargingFrames > 0;
+          // 顶部双旋翼
+          const rotorW = Math.floor(elapsedMs / 40) % 2 === 0 ? 9 : 5;
+          this.enemyGfx.fillStyle(0x94a3b8, 0.9)
+            .fillRect(dx + 2, dy - 3, rotorW, 2)
+            .fillRect(dx + drone.width - rotorW - 2, dy - 3, rotorW, 2);
+          // 机身外壳 + 扫描红/青眼
+          this.enemyGfx.fillStyle(flash ? 0xffffff : 0x1e293b, 1).fillRoundedRect(dx, dy, drone.width, drone.height, 4);
+          this.enemyGfx.lineStyle(1.5, charging ? 0xfbbf24 : 0x38bdf8, 0.95).strokeRoundedRect(dx, dy, drone.width, drone.height, 4);
+          const lensX = drone.facing === 1 ? dx + drone.width - 8 : dx + 4;
+          this.enemyGfx.fillStyle(charging ? 0xfbbf24 : 0xfb7185, 1).fillCircle(lensX + 2, dy + 9, charging ? 4 : 3);
+          if (charging) {
+            const chargeR = 6 + (drone.chargingFrames / COMBAT_RULES.droneChargeFrames) * 12;
+            this.enemyGfx.lineStyle(1.5, 0xfbbf24, 0.85).strokeCircle(dx + drone.width / 2, dy + drone.height / 2, chargeR);
+          }
+          if (drone.hp < drone.maxHp) {
+            this.enemyGfx.fillStyle(0x0b1016, 0.85).fillRect(dx + 3, dy - 8, 20, 3);
+            this.enemyGfx.fillStyle(0x38bdf8, 1).fillRect(dx + 4, dy - 7, Math.round((drone.hp / drone.maxHp) * 18), 1);
+          }
+        }
+
+        // 无人机能量弹 / 被猫爪拍回的弹反光球
+        for (const orb of this.orbs) {
+          const isPlayer = orb.owner === 'player';
+          this.enemyGfx.fillStyle(isPlayer ? 0x38bdf8 : 0xfb7185, 0.35).fillCircle(orb.x, orb.y, orb.radius + 4);
+          this.enemyGfx.fillStyle(isPlayer ? 0x7dd3fc : 0xf97316, 1).fillCircle(orb.x, orb.y, orb.radius);
+          this.enemyGfx.fillStyle(0xffffff, 0.95).fillCircle(orb.x, orb.y, Math.max(2, orb.radius - 3));
+        }
+
+        // 第三类整活怪：长腿源石箱 / 逃跑假理智液 / 火箭假检查点
+        for (const mimic of this.mimics) {
+          const tag = this.prankLabels.get(`mimic:${mimic.id}`);
+          if (mimic.state === 'defeated') {
+            if (tag) tag.setVisible(false);
+            if (gymMode && mimic.respawnFrames > 0) {
+              this.enemyGfx.lineStyle(1, 0xfbbf24, 0.45).strokeCircle(mimic.baseX + mimic.width / 2, mimic.baseY + mimic.height / 2, 7);
+            }
+            continue;
+          }
+          const mx = Math.round(mimic.x);
+          const my = Math.round(mimic.y);
+          const flash = mimic.hitstunFrames > 0 && mimic.hitstunFrames % 4 < 2;
+          const stride = Math.round(Math.sin(mimic.legPhase) * 4);
+
+          if (mimic.kind === 'mimic_crate') {
+            const awake = mimic.state !== 'disguised';
+            // 长腿动画
+            if (awake) {
+              this.enemyGfx.lineStyle(2, 0xfef08a, 1)
+                .lineBetween(mx + 6, my + mimic.height - 2, mx + 4 - stride, my + mimic.height + 5)
+                .lineBetween(mx + mimic.width - 6, my + mimic.height - 2, mx + mimic.width - 4 + stride, my + mimic.height + 5);
+            }
+            // 金黄源石箱体 + 菱形源石徽章
+            this.enemyGfx.fillStyle(flash ? 0xffffff : 0x78350f, 1).fillRoundedRect(mx, my, mimic.width, mimic.height, 3);
+            this.enemyGfx.lineStyle(1.5, awake ? 0xfb7185 : 0xfbbf24, 1).strokeRoundedRect(mx, my, mimic.width, mimic.height, 3);
+            this.enemyGfx.fillStyle(awake ? 0xfb7185 : 0xfde047, 1)
+              .fillTriangle(mx + 10, my + 3, mx + 15, my + 10, mx + 10, my + 17)
+              .fillTriangle(mx + 10, my + 3, mx + 5, my + 10, mx + 10, my + 17);
+            if (awake) {
+              // 呲牙怒眼
+              this.enemyGfx.fillStyle(0xffffff, 1).fillRect(mx + 4, my + 5, 4, 3).fillRect(mx + 12, my + 5, 4, 3);
+              this.enemyGfx.fillStyle(0x090d14, 1).fillRect(mx + 5, my + 6, 2, 2).fillRect(mx + 13, my + 6, 2, 2);
+            }
+            if (tag) {
+              tag.setPosition(mx + mimic.width / 2, my - 8);
+              tag.setText(awake ? '咬你!' : '');
+              tag.setColor('#fda4af');
+              tag.setVisible(awake);
+            }
+          } else if (mimic.kind === 'runaway_sanity') {
+            const fleeing = mimic.state !== 'disguised';
+            if (fleeing) {
+              this.enemyGfx.lineStyle(1.8, 0x7dd3fc, 1)
+                .lineBetween(mx + 5, my + mimic.height - 1, mx + 3 - stride, my + mimic.height + 5)
+                .lineBetween(mx + mimic.width - 5, my + mimic.height - 1, mx + mimic.width - 3 + stride, my + mimic.height + 5);
+            }
+            // 应急理智顶液瓶身（青蓝药水 + 瓶塞）
+            this.enemyGfx.fillStyle(0xe2e8f0, 1).fillRect(mx + 5, my, 6, 3);
+            this.enemyGfx.fillStyle(0x0c4a6e, 1).fillRoundedRect(mx + 2, my + 3, mimic.width - 4, mimic.height - 3, 3);
+            this.enemyGfx.fillStyle(0x38bdf8, 0.95).fillRect(mx + 4, my + 7, mimic.width - 8, mimic.height - 8);
+            this.enemyGfx.lineStyle(1.2, 0xbae6fd, 0.95).strokeRoundedRect(mx + 2, my + 3, mimic.width - 4, mimic.height - 3, 3);
+            if (fleeing) {
+              this.enemyGfx.fillStyle(0xffffff, 1).fillRect(mx + 4, my + 6, 3, 3).fillRect(mx + 9, my + 6, 3, 3);
+            }
+            if (tag) {
+              tag.setPosition(mx + mimic.width / 2, my - 9);
+              tag.setText(fleeing ? '别喝我!' : '');
+              tag.setColor('#7dd3fc');
+              tag.setVisible(fleeing);
+            }
+          } else {
+            // 假 PRTS 检查点柱（伪装成 CP-??，触发后尾部喷火冲天）
+            const rocketing = mimic.state === 'rocketing';
+            this.enemyGfx.fillStyle(0x1e293b, 1).fillRect(mx + 3, my + 6, mimic.width - 6, mimic.height - 6);
+            this.enemyGfx.lineStyle(1.5, rocketing ? 0xfb7185 : 0xfbbf24, 1)
+              .strokeRect(mx + 3, my + 6, mimic.width - 6, mimic.height - 6);
+            this.enemyGfx.fillStyle(rocketing ? 0xf43f5e : 0x38bdf8, 1).fillCircle(mx + mimic.width / 2, my + 5, 5);
+            if (rocketing) {
+              const flameH = 10 + (Math.floor(elapsedMs / 35) % 2) * 5;
+              this.enemyGfx.fillStyle(0xf97316, 0.95)
+                .fillTriangle(mx + 4, my + mimic.height, mx + mimic.width / 2, my + mimic.height + flameH, mx + mimic.width - 4, my + mimic.height);
+              this.enemyGfx.fillStyle(0xfef08a, 1)
+                .fillTriangle(mx + 6, my + mimic.height, mx + mimic.width / 2, my + mimic.height + flameH * 0.6, mx + mimic.width - 6, my + mimic.height);
+            }
+            if (tag) {
+              tag.setPosition(mx + mimic.width / 2, my - 8);
+              tag.setText(rocketing ? (mimic.exposedBySlash ? '被识破!' : 'FAKE-CP!') : 'CP-??');
+              tag.setColor(rocketing ? '#fda4af' : '#fde68a');
+              tag.setVisible(true);
+            }
+          }
+        }
+
+        this.slashGfx.clear();
+        const playerRect = { x: this.body.x, y: this.body.y, width: this.body.width, height: this.body.height };
+        const box = getSlashHitbox(playerRect, this.combat);
+        if (!box) return;
+        const alpha = Math.min(1, this.combat.activeFrames / 5);
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        if (this.combat.dir === 'down') {
+          this.slashGfx.fillStyle(0x38bdf8, 0.35 * alpha).fillEllipse(cx, cy + 2, box.width, box.height * 0.72);
+          this.slashGfx.lineStyle(3, 0x7dd3fc, 0.92 * alpha)
+            .beginPath()
+            .arc(cx, cy - 6, 14, Phaser.Math.DegToRad(20), Phaser.Math.DegToRad(160), false)
+            .strokePath();
+          this.slashGfx.lineStyle(1.5, 0xffffff, 0.95 * alpha)
+            .beginPath()
+            .arc(cx, cy - 4, 11, Phaser.Math.DegToRad(28), Phaser.Math.DegToRad(152), false)
+            .strokePath();
+        } else {
+          const right = this.combat.dir === 'right';
+          this.slashGfx.fillStyle(0x38bdf8, 0.28 * alpha).fillEllipse(cx, cy, box.width * 0.9, box.height * 0.85);
+          const startDeg = right ? -65 : 115;
+          const endDeg = right ? 65 : 245;
+          const ox = right ? box.x + 2 : box.x + box.width - 2;
+          this.slashGfx.lineStyle(3, 0x7dd3fc, 0.92 * alpha)
+            .beginPath()
+            .arc(ox, cy, 22, Phaser.Math.DegToRad(startDeg), Phaser.Math.DegToRad(endDeg), false)
+            .strokePath();
+          this.slashGfx.lineStyle(1.5, 0xffffff, 0.95 * alpha)
+            .beginPath()
+            .arc(ox, cy, 18, Phaser.Math.DegToRad(startDeg + 8), Phaser.Math.DegToRad(endDeg - 8), false)
+            .strokePath();
+        }
       }
 
       private isDashReady(): boolean {
@@ -602,6 +1105,8 @@ export function createM3Scene(
           nearVine: this.nearVine,
           prtsScareAt,
           playerNorm,
+          gymMode,
+          gymWindEnabled,
         });
       }
 
@@ -706,6 +1211,10 @@ export function createM3Scene(
 
         if (result.recalled) {
           audio.playSfx('recall');
+          if (gymMode) {
+            this.resetGymTargets();
+            return;
+          }
           audio.setDucked(true, 0.4);
           input.clear();
           this.emitSnapshot(true);
@@ -761,9 +1270,10 @@ export function createM3Scene(
           }
         }
 
+        const sampledInput = input.sample();
         const decision = decideMovement(
           this.movement,
-          input.sample(),
+          sampledInput,
           groundedBefore,
           this.body.velocity.y,
           run.hasDoubleJump,
@@ -778,6 +1288,16 @@ export function createM3Scene(
           },
         );
         this.movement = decision.state;
+        const combatStep = stepCombat(this.combat, {
+          attackPressed: sampledInput.attackPressed,
+          down: sampledInput.down,
+          grounded: groundedBefore,
+          facing: this.movement.facing,
+        });
+        this.combat = combatStep.state;
+        if (combatStep.justStarted) {
+          audio.playSfx('slash');
+        }
         const justAirJumped = !prevAirJumpUsed && this.movement.airJumpUsed;
         const justDashed = !prevDashing && decision.dashing;
         const justGroundJumped = !justAirJumped && !decision.dashing && !decision.climbing
@@ -825,8 +1345,12 @@ export function createM3Scene(
 
         this.physics.world.update(0, RULES.stepMs);
         this.physics.world.postUpdate();
+        // 仅钳制向下最大下落速度，避免切断弹簧弹射的向上高速
+        if (this.body.velocity.y > RULES.maxFall * 60) {
+          this.body.setVelocityY(RULES.maxFall * 60);
+        }
 
-        // 轨道移动吊台单向站立与同步托举
+        // 轨道移动吊台与诈尸塌陷地板单向站立
         this.groundedOnMoving = false;
         if (!decision.climbing && !decision.dashing && this.body.velocity.y >= 0) {
           const curFeetY = this.body.y + this.body.height;
@@ -841,6 +1365,26 @@ export function createM3Scene(
               this.body.setVelocityY(0);
               this.groundedOnMoving = true;
               break;
+            }
+          }
+          if (!this.groundedOnMoving) {
+            for (const floor of this.pranks.dropFloors) {
+              if (floor.state !== 'intact' && floor.state !== 'shaking') continue;
+              const horizOverlap = this.body.x + this.body.width > floor.x + 2 && this.body.x < floor.x + floor.width - 2;
+              const crossedTop = prevFeetY <= floor.y + 5 && curFeetY >= floor.y - 2 && curFeetY <= floor.y + 14;
+              if (horizOverlap && crossedTop) {
+                this.player.setPosition(this.body.x, floor.y - this.body.height);
+                this.body.position.set(this.body.x, floor.y - this.body.height);
+                this.body.setVelocityY(0);
+                this.groundedOnMoving = true;
+                const trig = triggerDropFloor(this.pranks, floor.id);
+                if (trig.justTriggered) {
+                  this.pranks = trig.state;
+                  audio.playSfx('dropFloorWarn');
+                  this.triggerNarrative('drop_floor_prank');
+                }
+                break;
+              }
             }
           }
         }
@@ -1056,15 +1600,239 @@ export function createM3Scene(
           }
         }
 
-        // 1. 坠入非通道深渊：直接触发凯尔希回收
+        // 1. 坠入非通道深渊：Gym 模式瞬间回当前展区起点，正式模式触发凯尔希回收
         const fellInPit = this.body.y > level.height - 4;
         if (fellInPit) {
           audio.playSfx('recall');
+          if (gymMode) {
+            this.player.setPosition(gymAnchor.x, gymAnchor.y);
+            this.body.position.set(gymAnchor.x, gymAnchor.y);
+            this.body.setVelocity(0, 0);
+            this.body.setAllowGravity(true);
+            this.movement = createMovement();
+            this.combat = createCombatState();
+            this.resetGymTargets();
+            return;
+          }
           audio.setDucked(true, 0.4);
           input.clear();
           run = finishStep(run, true, false);
           this.emitSnapshot(true);
           return;
+        }
+
+        // 1.5 轻动作战斗：推进源石虫（含高能自爆虫）、可露希尔无人机与可拍回能量弹
+        const dtSec = RULES.stepMs / 1000;
+        let didPogoThisStep = false;
+        let pogoVyThisStep = 0;
+
+        if (this.enemies.length > 0) {
+          const prevFuses = this.enemies.map((e) => e.fuseFrames);
+          const prevBlasts = this.enemies.map((e) => e.blastFrames);
+          this.enemies = this.enemies.map((enemy) => stepPatrolEnemy(enemy, rect, dtSec, gymMode));
+          this.enemies.forEach((enemy, idx) => {
+            if (prevFuses[idx] === 0 && enemy.fuseFrames > 0) {
+              audio.playSfx('bombFuse');
+              this.triggerNarrative('bomb_slug_prank');
+            }
+            if (prevBlasts[idx] === 0 && enemy.blastFrames > 0) {
+              audio.playSfx('bombExplode');
+            }
+          });
+          const slashRes = resolveSlashOnEnemies(this.combat, rect, this.enemies);
+          this.combat = slashRes.state;
+          this.enemies = slashRes.enemies;
+          if (slashRes.hitCount > 0) {
+            audio.playSfx(slashRes.defeatedCount > 0 ? 'enemyDefeat' : 'enemyHit');
+            this.visuals.spawnHitFx(centerX + this.movement.facing * 16, centerY, true);
+          }
+          if (slashRes.pogoTriggered) {
+            didPogoThisStep = true;
+            pogoVyThisStep = slashRes.pogoVy;
+          }
+        }
+
+        if (this.drones.length > 0 || this.orbs.length > 0) {
+          const droneStep = stepClosureDrones(this.drones, rect, dtSec, gymMode, this.orbSeq);
+          this.drones = droneStep.drones;
+          this.orbSeq = droneStep.nextOrbSeq;
+          if (droneStep.startedChargeCount > 0) audio.playSfx('droneCharge');
+          if (droneStep.firedCount > 0) audio.playSfx('droneShoot');
+          if (droneStep.spawnedOrbs.length > 0) {
+            this.orbs = [...this.orbs, ...droneStep.spawnedOrbs];
+          }
+          this.orbs = stepProjectiles(this.orbs, dtSec, level.width, level.height);
+
+          const droneSlash = resolveSlashOnDronesAndOrbs(this.combat, rect, this.drones, this.orbs);
+          this.combat = droneSlash.state;
+          this.drones = droneSlash.drones;
+          this.orbs = droneSlash.orbs;
+          if (droneSlash.deflectedOrbCount > 0) {
+            audio.playSfx('deflect');
+            this.triggerNarrative('drone_deflect_prank');
+            this.visuals.spawnHitFx(centerX + this.movement.facing * 16, centerY, true);
+          } else if (droneSlash.hitDroneCount > 0) {
+            audio.playSfx(droneSlash.defeatedDroneCount > 0 ? 'enemyDefeat' : 'enemyHit');
+            this.visuals.spawnHitFx(centerX + this.movement.facing * 16, centerY, true);
+          }
+          if (droneSlash.pogoTriggered) {
+            didPogoThisStep = true;
+            pogoVyThisStep = droneSlash.pogoVy;
+          }
+
+          const orbImpact = resolvePlayerOrbsOnTargets(this.orbs, this.drones, this.enemies);
+          this.orbs = orbImpact.orbs;
+          this.drones = orbImpact.drones;
+          this.enemies = orbImpact.enemies;
+          if (orbImpact.hitCount > 0) {
+            audio.playSfx(orbImpact.defeatedCount > 0 ? 'enemyDefeat' : 'enemyHit');
+            this.visuals.spawnHitFx(centerX, centerY - 24, true);
+          }
+        }
+
+        if (this.mimics.length > 0) {
+          const mimicSlash = resolveSlashOnMimics(this.combat, rect, this.mimics);
+          this.combat = mimicSlash.state;
+          this.mimics = mimicSlash.mimics;
+          if (mimicSlash.hitCount > 0) {
+            if (mimicSlash.exposedFakeCpCount > 0) {
+              audio.playSfx('fakeCpRocket');
+              this.triggerNarrative('fake_cp_exposed');
+            } else if (mimicSlash.caughtSanityCount > 0) {
+              audio.playSfx('mimicCatch');
+              this.triggerNarrative('runaway_sanity_catch');
+            } else {
+              audio.playSfx(mimicSlash.defeatedCrateCount > 0 ? 'enemyDefeat' : 'enemyHit');
+            }
+            this.visuals.spawnHitFx(centerX + this.movement.facing * 16, centerY, true);
+          }
+          if (mimicSlash.rewardLmd > 0) {
+            run = addLmd(run, mimicSlash.rewardLmd);
+            audio.playSfx('lmd');
+          }
+          if (mimicSlash.grantedHealOrShield) {
+            run = healOrShield(run).run;
+          }
+          if (mimicSlash.pogoTriggered) {
+            didPogoThisStep = true;
+            pogoVyThisStep = mimicSlash.pogoVy;
+          }
+
+          const mimicStep = stepMimics(this.mimics, rect, decision.dashing, dtSec, gymMode);
+          this.mimics = mimicStep.mimics;
+          if (mimicStep.events.wokeCrateIds.length > 0) {
+            audio.playSfx('mimicWake');
+            this.triggerNarrative('mimic_crate_wake');
+          }
+          if (mimicStep.events.fledSanityIds.length > 0) {
+            audio.playSfx('mimicFlee');
+            this.triggerNarrative('runaway_sanity_flee');
+          }
+          if (mimicStep.events.caughtSanityIds.length > 0) {
+            audio.playSfx('mimicCatch');
+            this.triggerNarrative('runaway_sanity_catch');
+          }
+          if (mimicStep.events.fakeCpTrappedIds.length > 0) {
+            audio.playSfx('fakeCpRocket');
+            this.triggerNarrative('fake_cp_trapped');
+          }
+          if (mimicStep.events.rewardLmd > 0) {
+            run = addLmd(run, mimicStep.events.rewardLmd);
+          }
+          if (mimicStep.events.grantedHealOrShield) {
+            run = healOrShield(run).run;
+          }
+          if (mimicStep.events.damageSourceX !== null && !didPogoThisStep) {
+            this.handleDamage(mimicStep.events.damageSourceX);
+            if (run.status !== 'playing') return;
+          }
+        }
+
+        if (didPogoThisStep) {
+          audio.playSfx('pogoBounce');
+          this.movement.airJumpUsed = false;
+          this.movement.airDashUsed = false;
+          this.movement.dashTimer = 0;
+          this.movement.climbing = false;
+          this.movement.hold = RULES.holdFrames;
+          this.movement.cut = true;
+          this.body.setAllowGravity(true);
+          this.body.setVelocityY(pogoVyThisStep);
+        } else {
+          // 敌方接触 / 自爆冲击波 / 敌方能量弹受伤结算
+          const blastIdx = this.enemies.findIndex((enemy) => isPlayerInBlast(enemy, rect));
+          if (blastIdx >= 0) {
+            const blastX = this.enemies[blastIdx].blastX;
+            this.enemies = this.enemies.map((e, i) => (i === blastIdx ? markBlastHitPlayer(e) : e));
+            this.handleDamage(blastX);
+            if (run.status !== 'playing') return;
+          }
+          const hitEnemy = this.enemies.find(
+            (enemy) => enemy.alive && enemy.hitstunFrames === 0 && overlaps(rect, {
+              x: enemy.x + 2,
+              y: enemy.y + 2,
+              width: enemy.width - 4,
+              height: enemy.height - 2,
+            }),
+          );
+          if (hitEnemy) {
+            this.handleDamage(hitEnemy.x + hitEnemy.width / 2);
+            if (run.status !== 'playing') return;
+          }
+          const hitDrone = this.drones.find(
+            (drone) => drone.alive && drone.hitstunFrames === 0 && overlaps(rect, {
+              x: drone.x + 2,
+              y: drone.y + 2,
+              width: drone.width - 4,
+              height: drone.height - 4,
+            }),
+          );
+          if (hitDrone) {
+            this.handleDamage(hitDrone.x + hitDrone.width / 2);
+            if (run.status !== 'playing') return;
+          }
+          const hitOrbIdx = this.orbs.findIndex(
+            (orb) => orb.owner === 'enemy' && overlaps(rect, {
+              x: orb.x - orb.radius,
+              y: orb.y - orb.radius,
+              width: orb.radius * 2,
+              height: orb.radius * 2,
+            }),
+          );
+          if (hitOrbIdx >= 0) {
+            const orbX = this.orbs[hitOrbIdx].x;
+            this.orbs = this.orbs.filter((_, idx) => idx !== hitOrbIdx);
+            this.handleDamage(orbX);
+            if (run.status !== 'playing') return;
+          }
+        }
+
+        // 1.6 猫里奥 & I Wanna 整活陷阱步进与触发
+        if (
+          this.pranks.dropFloors.length > 0
+          || this.pranks.killerProps.length > 0
+          || this.pranks.popupSpikes.length > 0
+          || this.pranks.flyingSpikes.length > 0
+        ) {
+          const prankRes = stepPrankWorld(this.pranks, rect, dtSec, level.width, level.height);
+          this.pranks = prankRes.state;
+          if (prankRes.events.droppedFloorIds.length > 0) audio.playSfx('decoyBreak');
+          if (prankRes.events.revealedPropIds.length > 0) {
+            audio.playSfx('killerPropSnap');
+            this.triggerNarrative('killer_prop_prank');
+          }
+          if (prankRes.events.extendedPopupIds.length > 0) {
+            audio.playSfx('popupSpike');
+            this.triggerNarrative('popup_spike_prank');
+          }
+          if (prankRes.events.launchedFlyingIds.length > 0) {
+            audio.playSfx('flyingSpike');
+            this.triggerNarrative('flying_spike_prank');
+          }
+          if (prankRes.events.damageSourceX !== null) {
+            this.handleDamage(prankRes.events.damageSourceX);
+            if (run.status !== 'playing') return;
+          }
         }
 
         // 2. 尖刺与下坠陷阱伤害
@@ -1166,6 +1934,7 @@ export function createM3Scene(
           shield: run.shield,
           timeMs: elapsedMs,
         });
+        this.drawCombatVisuals();
         this.visuals.updateCameraEffects(this.cameras.main, time, clampedDelta, this.isWindActive());
         this.emitSnapshot(false);
       }

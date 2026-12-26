@@ -69,6 +69,45 @@
 .m3-tool--map { font-size: 16px; color: var(--m3-sky); border-left-color: var(--m3-sky); }
 .m3-tool--audio { font-size: 18px; color: var(--m3-green); border-left-color: var(--m3-green); }
 .m3-tool--muted { color: var(--m3-dim); border-left-color: var(--m3-red); opacity: .78; }
+.m3-tool--gym { font-size: 15px; color: var(--m3-yellow); border-left-color: var(--m3-yellow); }
+.m3-tool--gym-on { color: #0b1016; background: var(--m3-yellow); border-left-color: var(--m3-cyan); }
+
+// 实验大仓库（#/m3?gym=1）快捷能力切换与展区传送条
+.m3-gym-bar {
+  position: absolute;
+  z-index: 5;
+  top: max(62px, calc(env(safe-area-inset-top) + 50px));
+  left: max(14px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: min(460px, calc(100vw - 260px));
+  padding: 6px 8px;
+  border: 1px solid var(--m3-line);
+  border-left: 2px solid var(--m3-yellow);
+  background: #0b1016de;
+  backdrop-filter: blur(4px);
+}
+.m3-gym-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.m3-gym-btn {
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--m3-line);
+  background: #141e29;
+  color: var(--m3-dim);
+  font: 700 10px/1.2 Bender, 'Source Han Sans SC', sans-serif;
+  letter-spacing: .04em;
+  cursor: pointer;
+}
+.m3-gym-btn:hover { border-color: var(--m3-sky); color: var(--m3-white); }
+.m3-gym-btn--on { border-color: #4ade8099; background: #102a1d; color: var(--m3-green); }
+.m3-gym-btn--warn { border-color: #38bdf899; background: #0c2b40; color: #bae6fd; }
+.m3-gym-btn--zone { min-width: 30px; padding: 2px 6px; color: var(--m3-white); }
+.m3-gym-btn--combat { border-color: #fb718588; color: #fda4af; }
 
 // PRTS 迷雾战术小地图（左上角工具栏下方）与展开大地图
 .m3-minimap {
@@ -588,6 +627,17 @@
   background: linear-gradient(135deg, #ffd8022e, #121a22c9 55%);
   color: var(--m3-yellow);
   font: 700 15px/1.1 Bender, 'Source Han Sans SC', sans-serif;
+}
+.m3-control--down {
+  border-color: #38bdf888;
+  color: var(--m3-sky);
+  font-size: 22px;
+}
+.m3-control--attack {
+  border-color: #38bdf8b8;
+  background: linear-gradient(135deg, #0098dc3b, #121a22c9 55%);
+  color: #bae6fd;
+  font: 700 14px/1.1 Bender, 'Source Han Sans SC', sans-serif;
 }
 .m3-control--dash {
   border-color: #fb7185b8;

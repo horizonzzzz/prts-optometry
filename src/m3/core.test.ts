@@ -1,6 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { createCatAnimState, updateCatAnim } from './core/animation';
 import { computeCrossfadeGains, getRoomBgmTrack, getTrackBaseVolume } from './core/audioPlan';
+import {
+  COMBAT_RULES,
+  createClosureDrone,
+  createCombatState,
+  createPatrolEnemy,
+  getSlashHitbox,
+  isPlayerInBlast,
+  markBlastHitPlayer,
+  resolvePlayerOrbsOnTargets,
+  resolveSlashOnDronesAndOrbs,
+  resolveSlashOnEnemies,
+  stepClosureDrones,
+  stepCombat,
+  stepPatrolEnemy,
+  stepProjectiles,
+} from './core/combat';
+import {
+  MIMIC_RULES,
+  createMimicCreature,
+  resolveSlashOnMimics,
+  stepMimics,
+} from './core/mimics';
+import {
+  PRANK_RULES,
+  createPrankWorldState,
+  stepPrankWorld,
+  triggerDropFloor,
+} from './core/pranks';
 import { createInput, KEY_ACTIONS, type InputFrame } from './core/input';
 import { createFixedLoop } from './core/loop';
 import { createMovement, decideMovement, type MovementOptions } from './core/movement';
@@ -43,13 +71,14 @@ import {
   type WorldRoom,
 } from './world/worldMap';
 import { loadLdtkWorld, serializeWorldToLdtk } from './world/ldtkWorld';
+import { GYM_WAREHOUSE, GYM_ZONES } from './world/gymWarehouse';
 import rhodesWorldRaw from './world/rhodes-world.ldtk?raw';
 import { SANDBOX, SANDBOX_ROWS } from './world/sandbox';
 import { validateWorld } from './world/validateWorld';
 
 const idle: InputFrame = {
   left: false, right: false, up: false, down: false, jump: false, pressed: false, released: false,
-  dash: false, dashPressed: false,
+  dash: false, dashPressed: false, attack: false, attackPressed: false,
 };
 const jump = { ...idle, jump: true, pressed: true };
 
@@ -704,8 +733,12 @@ describe('M3 story feed', () => {
       'sunlit_deck', 'fake_doctor', 'originite_pickup', 'sanity_pickup',
       'greenhouse_enter', 'training_enter', 'pipeway_enter', 'command_enter',
       'prts_core_enter', 'prts_core_scare',
+      'drop_floor_prank', 'killer_prop_prank', 'popup_spike_prank', 'flying_spike_prank',
+      'bomb_slug_prank', 'drone_deflect_prank',
+      'mimic_crate_wake', 'runaway_sanity_flee', 'runaway_sanity_catch',
+      'fake_cp_trapped', 'fake_cp_exposed',
     ]));
-    expect(keys).toHaveLength(21);
+    expect(keys).toHaveLength(32);
     for (const key of keys) {
       const lines = STORY_TRIGGERS[key];
       expect(lines.length).toBeGreaterThan(0);
@@ -1784,5 +1817,251 @@ describe('M3 LDtk 1.5.3 world pipeline', () => {
     const reloaded = loadLdtkWorld(reserialized);
     expect(reloaded.rowMap).toEqual(WORLD_ROOM_ROW_MAP);
     expect(reloaded.rooms).toEqual(WORLD_ROOMS);
+  });
+});
+
+describe('M3 light combat and Gym Warehouse', () => {
+  it('supports KeyJ/KeyC attack input and triggers downward pogo only when airborne with down held', () => {
+    expect(KEY_ACTIONS).toMatchObject({ KeyJ: 'attack', KeyC: 'attack' });
+    const input = createInput();
+    input.set('KeyJ', 'attack', true);
+    expect(input.sample()).toMatchObject({ attack: true, attackPressed: true });
+    expect(input.sample()).toMatchObject({ attack: true, attackPressed: false });
+
+    const groundSlash = stepCombat(createCombatState(), { attackPressed: true, down: true, grounded: true, facing: 1 });
+    expect(groundSlash.justStarted).toBe(true);
+    expect(groundSlash.dir).toBe('right');
+
+    const airHoriz = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: false, facing: -1 });
+    expect(airHoriz.dir).toBe('left');
+
+    const airPogo = stepCombat(createCombatState(), { attackPressed: true, down: true, grounded: false, facing: 1 });
+    expect(airPogo.justStarted).toBe(true);
+    expect(airPogo.dir).toBe('down');
+    expect(airPogo.state.activeFrames).toBe(COMBAT_RULES.slashActiveFrames);
+    // 冷却期间拒绝连续触发
+    const blocked = stepCombat(airPogo.state, { attackPressed: true, down: true, grounded: false, facing: 1 });
+    expect(blocked.justStarted).toBe(false);
+  });
+
+  it('resolves slash hits, pogo bounce, prank slug surge and gym auto-respawn', () => {
+    const slug = createPatrolEnemy({ id: 'slug_1', kind: 'slug', x: 200, y: 368, minX: 160, maxX: 260 });
+    const prank = createPatrolEnemy({ id: 'slug_2', kind: 'prank_slug', x: 300, y: 368, minX: 260, maxX: 380 });
+    const playerAbove: Rect = { x: 202, y: 340, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    const pogoState = stepCombat(createCombatState(), { attackPressed: true, down: true, grounded: false, facing: 1 }).state;
+    expect(getSlashHitbox(playerAbove, pogoState)).not.toBeNull();
+
+    const firstHit = resolveSlashOnEnemies(pogoState, playerAbove, [slug]);
+    expect(firstHit.hitCount).toBe(1);
+    expect(firstHit.pogoTriggered).toBe(true);
+    expect(firstHit.pogoVy).toBe(COMBAT_RULES.pogoBounceVy);
+    expect(firstHit.enemies[0].hp).toBe(1);
+    // 同一次挥击内不会重复扣血
+    const dedup = resolveSlashOnEnemies(firstHit.state, playerAbove, firstHit.enemies);
+    expect(dedup.hitCount).toBe(0);
+
+    // 第二击击败并在 Gym 模式下 180 帧后自动重生
+    const killState = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state;
+    const playerLeft: Rect = { x: 180, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    const killed = resolveSlashOnEnemies(killState, playerLeft, firstHit.enemies);
+    expect(killed.defeatedCount).toBe(1);
+    expect(killed.enemies[0].alive).toBe(false);
+    let respawning = killed.enemies[0];
+    for (let f = 0; f < COMBAT_RULES.enemyRespawnFrames; f += 1) {
+      respawning = stepPatrolEnemy(respawning, playerLeft, 1 / 60, true);
+    }
+    expect(respawning.alive).toBe(true);
+    expect(respawning.hp).toBe(respawning.maxHp);
+
+    // 整活源石虫在玩家靠近同层 96px 内触发加速突进
+    const nearPlayer: Rect = { x: 240, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    const surged = stepPatrolEnemy(prank, nearPlayer, 1 / 60, true);
+    expect(surged.prankTriggered).toBe(true);
+    expect(Math.abs(surged.vx)).toBeGreaterThan(100);
+  });
+
+  it('supports bomb_slug fuse/punt/blast and ClosureDrone orb deflect + pogo bounce', () => {
+    const bomb = createPatrolEnemy({ id: 'bomb_1', kind: 'bomb_slug', x: 240, y: 368, minX: 180, maxX: 320 });
+    const near: Rect = { x: 190, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    const primed = stepPatrolEnemy(bomb, near, 1 / 60, true);
+    expect(primed.fuseFrames).toBe(COMBAT_RULES.bombFuseFrames);
+
+    // 水平挥击可把自爆虫拍远，不直接自爆
+    const slashRight = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state;
+    const punted = resolveSlashOnEnemies(slashRight, { x: 222, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight }, [bomb]);
+    expect(punted.enemies[0].alive).toBe(true);
+    expect(punted.enemies[0].fuseFrames).toBe(COMBAT_RULES.bombFuseFrames);
+    expect(punted.enemies[0].vx).toBe(COMBAT_RULES.bombPuntVx);
+
+    // 引信归零触发范围爆炸
+    let ticking = primed;
+    for (let f = 0; f < COMBAT_RULES.bombFuseFrames; f += 1) {
+      ticking = stepPatrolEnemy(ticking, near, 1 / 60, true);
+    }
+    expect(ticking.alive).toBe(false);
+    expect(ticking.blastFrames).toBe(COMBAT_RULES.bombBlastFrames);
+    expect(isPlayerInBlast(ticking, { x: ticking.blastX - 10, y: ticking.blastY - 10, width: 16, height: 16 })).toBe(true);
+    expect(isPlayerInBlast(markBlastHitPlayer(ticking), { x: ticking.blastX - 10, y: ticking.blastY - 10, width: 16, height: 16 })).toBe(false);
+
+    // 可露希尔无人机充能发射能量弹，并支持水平弹反击毁无人机与下劈借力
+    let drones = [createClosureDrone({ id: 'drone_1', x: 420, y: 260, minX: 380, maxX: 480, fireIntervalFrames: 20 })];
+    let orbs: ReturnType<typeof stepProjectiles> = [];
+    let seq = 0;
+    const targetPlayer: Rect = { x: 340, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    for (let f = 0; f < 50 && orbs.length === 0; f += 1) {
+      const step = stepClosureDrones(drones, targetPlayer, 1 / 60, true, seq);
+      drones = step.drones;
+      seq = step.nextOrbSeq;
+      orbs = [...orbs, ...step.spawnedOrbs];
+    }
+    expect(orbs.length).toBe(1);
+    expect(orbs[0].owner).toBe('enemy');
+
+    const parryPlayer: Rect = { x: orbs[0].x - 24, y: orbs[0].y - 10, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    const parrySlash = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state;
+    const deflected = resolveSlashOnDronesAndOrbs(parrySlash, parryPlayer, drones, orbs);
+    expect(deflected.deflectedOrbCount).toBe(1);
+    expect(deflected.orbs[0].owner).toBe('player');
+
+    // 将弹反后的光球直接移至无人机坐标，一击报废
+    const hittingOrb = [{ ...deflected.orbs[0], x: drones[0].x + 12, y: drones[0].y + 8 }];
+    const impact = resolvePlayerOrbsOnTargets(hittingOrb, drones, []);
+    expect(impact.defeatedCount).toBe(1);
+    expect(impact.drones[0].alive).toBe(false);
+    expect(impact.orbs).toHaveLength(0);
+
+    // 空中下劈能量弹触发 Pogo 弹跳
+    const pogoOrb = [{ ...orbs[0], x: 352, y: 386 }];
+    const pogoSlash = stepCombat(createCombatState(), { attackPressed: true, down: true, grounded: false, facing: 1 }).state;
+    const pogoRes = resolveSlashOnDronesAndOrbs(pogoSlash, targetPlayer, drones, pogoOrb);
+    expect(pogoRes.pogoTriggered).toBe(true);
+    expect(pogoRes.pogoVy).toBe(COMBAT_RULES.pogoBounceVy);
+  });
+
+  it('steps all four Cat-Mario / I-Wanna prank traps cleanly without Phaser', () => {
+    let world = createPrankWorldState({
+      dropFloors: [{ id: 'df1', x: 100, y: 384, width: 48, height: 16 }],
+      killerProps: [{ id: 'kp1', x: 200, y: 320, width: 24, height: 20, style: 'safe_sign' }],
+      popupSpikes: [{ id: 'ps1', x: 300, y: 368, width: 32, height: 16, triggerPadX: 16, triggerPadTop: 32 }],
+      flyingSpikes: [{ id: 'fs1', x: 460, y: 352, width: 16, height: 16, dir: 'left', speed: 340, triggerRect: { x: 380, y: 300, width: 32, height: 80 } }],
+    });
+
+    // 1. 诈尸塌陷地板
+    const trig = triggerDropFloor(world, 'df1');
+    expect(trig.justTriggered).toBe(true);
+    world = trig.state;
+    let dropped = false;
+    for (let f = 0; f <= PRANK_RULES.dropFloorShakeFrames; f += 1) {
+      const step = stepPrankWorld(world, { x: 10, y: 358, width: 16, height: 26 }, 1 / 60, 800, 432);
+      world = step.state;
+      if (step.events.droppedFloorIds.includes('df1')) dropped = true;
+    }
+    expect(dropped).toBe(true);
+    expect(world.dropFloors[0].state).toBe('falling');
+    expect(world.dropFloors[0].y).toBeGreaterThan(384);
+
+    // 2. 翻脸杀手安全牌
+    const propHit = stepPrankWorld(world, { x: 204, y: 322, width: 16, height: 26 }, 1 / 60, 800, 432);
+    world = propHit.state;
+    expect(propHit.events.revealedPropIds).toEqual(['kp1']);
+    expect(propHit.events.damageSourceX).not.toBeNull();
+    expect(world.killerProps[0].state).toBe('revealed');
+
+    // 3. 诱饵突刺
+    const armStep = stepPrankWorld(world, { x: 306, y: 350, width: 16, height: 26 }, 1 / 60, 800, 432);
+    world = armStep.state;
+    expect(armStep.events.armedPopupIds).toEqual(['ps1']);
+    let extended = false;
+    for (let f = 0; f <= PRANK_RULES.popupSpikeArmFrames; f += 1) {
+      const s = stepPrankWorld(world, { x: 306, y: 358, width: 16, height: 26 }, 1 / 60, 800, 432);
+      world = s.state;
+      if (s.events.extendedPopupIds.includes('ps1')) extended = true;
+    }
+    expect(extended).toBe(true);
+    expect(world.popupSpikes[0].state).toBe('extended');
+
+    // 4. 横飞突袭刺
+    const launchStep = stepPrankWorld(world, { x: 390, y: 340, width: 16, height: 26 }, 1 / 60, 800, 432);
+    world = launchStep.state;
+    expect(launchStep.events.launchedFlyingIds).toEqual(['fs1']);
+    const flyStep = stepPrankWorld(world, { x: 390, y: 340, width: 16, height: 26 }, 1 / 60, 800, 432);
+    expect(flyStep.state.flyingSpikes[0].x).toBeLessThan(460);
+  });
+
+  it('supports Enemy #3 mimics: mimic_crate chase/reward, runaway_sanity flee/catch, fake_checkpoint trap vs slash-expose', () => {
+    const crate = createMimicCreature({ id: 'm1', kind: 'mimic_crate', x: 300, y: 364, minX: 240, maxX: 380 });
+    const sanity = createMimicCreature({ id: 'm2', kind: 'runaway_sanity', x: 480, y: 366, minX: 420, maxX: 560 });
+    const fakeCp = createMimicCreature({ id: 'm3', kind: 'fake_checkpoint', x: 640, y: 352, minX: 630, maxX: 650 });
+
+    // 1. 长腿源石箱靠近惊醒并追击，两刀打碎爆 150 LMD
+    const nearCrate: Rect = { x: 262, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    const wakeStep = stepMimics([crate], nearCrate, false, 1 / 60, true);
+    expect(wakeStep.events.wokeCrateIds).toEqual(['m1']);
+    expect(wakeStep.mimics[0].state).toBe('waking');
+    const slashRight = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state;
+    const hit1 = resolveSlashOnMimics(slashRight, { x: 280, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight }, wakeStep.mimics);
+    expect(hit1.hitCount).toBe(1);
+    expect(hit1.mimics[0].hp).toBe(1);
+    const slash2 = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state;
+    const hit2 = resolveSlashOnMimics(slash2, { x: 280, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight }, hit1.mimics);
+    expect(hit2.defeatedCrateCount).toBe(1);
+    expect(hit2.rewardLmd).toBe(MIMIC_RULES.crateLmdReward);
+
+    // 2. 逃跑假理智液靠近即逃跑；冲刺触碰或挥爪拍晕可抓获并回血/加币
+    const nearSanity: Rect = { x: 430, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    const fleeStep = stepMimics([sanity], nearSanity, false, 1 / 60, true);
+    expect(fleeStep.events.fledSanityIds).toEqual(['m2']);
+    expect(fleeStep.mimics[0].state).toBe('active');
+    const dashCatch = stepMimics(
+      fleeStep.mimics,
+      { x: fleeStep.mimics[0].x, y: fleeStep.mimics[0].y, width: RULES.bodyWidth, height: RULES.bodyHeight },
+      true,
+      1 / 60,
+      true,
+    );
+    expect(dashCatch.events.caughtSanityIds).toEqual(['m2']);
+    expect(dashCatch.events.grantedHealOrShield).toBe(true);
+    expect(dashCatch.events.rewardLmd).toBe(MIMIC_RULES.sanityLmdReward);
+
+    // 3. 假检查点：直接碰会受伤并升空；提前挥爪则无伤识破升空
+    const touchFake = stepMimics([fakeCp], { x: 636, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight }, false, 1 / 60, true);
+    expect(touchFake.events.fakeCpTrappedIds).toEqual(['m3']);
+    expect(touchFake.events.damageSourceX).not.toBeNull();
+    expect(touchFake.mimics[0].state).toBe('rocketing');
+
+    const slashExpose = resolveSlashOnMimics(
+      stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state,
+      { x: 618, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight },
+      [fakeCp],
+    );
+    expect(slashExpose.exposedFakeCpCount).toBe(1);
+    expect(slashExpose.mimics[0].state).toBe('rocketing');
+    expect(slashExpose.mimics[0].exposedBySlash).toBe(true);
+  });
+
+  it('loads gym-warehouse.ldtk with 13 playable zones including C2, T2 and C3 mimics', () => {
+    expect(RULES.springJump).toBeGreaterThan(RULES.maxFall);
+    expect(GYM_WAREHOUSE.rows).toHaveLength(27);
+    expect(GYM_WAREHOUSE.rows[0]).toHaveLength(272);
+    expect(GYM_ZONES).toHaveLength(13);
+    expect(GYM_ZONES.map((z) => z.id)).toEqual(['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'C1', 'T1', 'C2', 'T2', 'C3']);
+    expect(GYM_WAREHOUSE.rows[16].slice(76, 84)).toBe('========');
+    expect(GYM_WAREHOUSE.enemies).toHaveLength(3);
+    expect(GYM_WAREHOUSE.enemies.map((e) => e.kind)).toEqual(['slug', 'prank_slug', 'bomb_slug']);
+    expect(GYM_WAREHOUSE.drones).toHaveLength(1);
+    expect(GYM_WAREHOUSE.mimics).toHaveLength(3);
+    expect(GYM_WAREHOUSE.mimics.map((m) => m.kind)).toEqual(['mimic_crate', 'runaway_sanity', 'fake_checkpoint']);
+    expect(GYM_WAREHOUSE.pranks.dropFloors).toHaveLength(1);
+    expect(GYM_WAREHOUSE.pranks.killerProps).toHaveLength(1);
+    expect(GYM_WAREHOUSE.pranks.popupSpikes).toHaveLength(1);
+    expect(GYM_WAREHOUSE.pranks.flyingSpikes).toHaveLength(2);
+    expect(GYM_WAREHOUSE.room.level.invisibles.length).toBeGreaterThanOrEqual(1);
+    expect(GYM_WAREHOUSE.room.level.fallingTraps.length).toBeGreaterThanOrEqual(1);
+    expect(GYM_WAREHOUSE.room.level.fakeGoal).toBeDefined();
+    for (const zone of GYM_ZONES) {
+      const body: Rect = { x: zone.x, y: zone.y, width: RULES.bodyWidth, height: RULES.bodyHeight };
+      expect(GYM_WAREHOUSE.room.level.solids.some((s) => overlaps(body, s))).toBe(false);
+      expect(GYM_WAREHOUSE.room.level.hazards.some((h) => overlaps(body, h))).toBe(false);
+    }
   });
 });

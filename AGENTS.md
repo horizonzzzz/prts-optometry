@@ -151,7 +151,7 @@ Layout helpers under test:
 - 保留 Arcade 默认垂直优先分离，`forceX=true` 会让相邻地砖接缝卡住角色。
 - M3 横屏优先：画布用 Phaser `Scale.FIT + CENTER_BOTH` 随宿主等比缩放居中；触控按钮覆盖在画面左下（←/→）与右下（跳跃）；竖屏触屏显示 `.m3-rotate` 遮罩，React 在 orientation 变化时清空输入。
 - M3 使用独立的晴天暖色舰桥美术和游戏内界面，不使用 PRTS 页眉页脚或 `terminal.scss`。页面铺满视口，左上角保留返回、可选浏览器全屏和操作说明；全屏失败时允许继续游玩。Phaser 与 SCSS 的 M3 配色独立维护。
-- M3 目前只有验证场，不包含正式六区和救援剧情；详细规划见 `docs/m3-rescue-game-design.md`。
+- M3 每次新会话或子代理开工前先读 `docs/M3_GAME_BIBLE.md`（总纲与已锁定/待试验边界）；可视化白板见 `docs/m3-game-bible.html`，实机实验大仓库位于 `#/m3?gym=1`（`src/m3/world/gym-warehouse.ldtk`），正式 13 房世界数据源位于 `src/m3/world/rhodes-world.ldtk`。
 
 ## 跨游戏的共享边界
 

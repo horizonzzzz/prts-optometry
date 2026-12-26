@@ -39,7 +39,24 @@ export type M3SfxKind =
   | 'fakeGoal'
   | 'victory'
   | 'roomTransition'
-  | 'priestessScare';
+  | 'priestessScare'
+  | 'slash'
+  | 'pogoBounce'
+  | 'enemyHit'
+  | 'enemyDefeat'
+  | 'deflect'
+  | 'droneCharge'
+  | 'droneShoot'
+  | 'bombFuse'
+  | 'bombExplode'
+  | 'dropFloorWarn'
+  | 'killerPropSnap'
+  | 'popupSpike'
+  | 'flyingSpike'
+  | 'mimicWake'
+  | 'mimicFlee'
+  | 'mimicCatch'
+  | 'fakeCpRocket';
 
 export type M3AudioController = Readonly<{
   unlock(): void;
@@ -406,6 +423,71 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
           break;
         case 'priestessScare':
           playPriestessSting(reducedMotion, audioCtx);
+          break;
+        case 'slash':
+          playNoise(audioCtx, { duration: 0.065, gain: 0.06, filterType: 'highpass', freq0: 1900, freq1: 900 });
+          playTone(audioCtx, { type: 'triangle', f0: 520, f1: 240, duration: 0.06, gain: 0.05 });
+          break;
+        case 'pogoBounce':
+          playTone(audioCtx, { type: 'triangle', f0: 360, f1: 880, duration: 0.11, gain: 0.09 });
+          playNoise(audioCtx, { duration: 0.04, gain: 0.05, filterType: 'bandpass', freq0: 2400 });
+          break;
+        case 'enemyHit':
+          playTone(audioCtx, { type: 'square', f0: 280, f1: 120, duration: 0.08, gain: 0.075 });
+          playNoise(audioCtx, { duration: 0.05, gain: 0.055, filterType: 'bandpass', freq0: 1400 });
+          break;
+        case 'enemyDefeat':
+          playTone(audioCtx, { type: 'triangle', f0: 420, f1: 760, duration: 0.09, gain: 0.08 });
+          playNoise(audioCtx, { duration: 0.09, gain: 0.06, filterType: 'lowpass', freq0: 1100, freq1: 300 });
+          break;
+        case 'deflect':
+          playTone(audioCtx, { type: 'triangle', f0: 680, f1: 1420, duration: 0.11, gain: 0.1 });
+          playTone(audioCtx, { type: 'sine', f0: 1120, f1: 1760, duration: 0.08, gain: 0.075, delay: 0.025 });
+          break;
+        case 'droneCharge':
+          playTone(audioCtx, { type: 'sine', f0: 340, f1: 880, duration: 0.16, gain: 0.055 });
+          break;
+        case 'droneShoot':
+          playTone(audioCtx, { type: 'sawtooth', f0: 720, f1: 260, duration: 0.09, gain: 0.06 });
+          break;
+        case 'bombFuse':
+          playTone(audioCtx, { type: 'square', f0: 880, f1: 1180, duration: 0.06, gain: 0.065 });
+          playTone(audioCtx, { type: 'square', f0: 980, f1: 1320, duration: 0.06, gain: 0.065, delay: 0.09 });
+          break;
+        case 'bombExplode':
+          playNoise(audioCtx, { duration: 0.24, gain: 0.14, filterType: 'lowpass', freq0: 900, freq1: 140 });
+          playTone(audioCtx, { type: 'sawtooth', f0: 160, f1: 42, duration: 0.22, gain: 0.11 });
+          break;
+        case 'dropFloorWarn':
+          playTone(audioCtx, { type: 'square', f0: 210, f1: 95, duration: 0.09, gain: 0.075 });
+          break;
+        case 'killerPropSnap':
+          playTone(audioCtx, { type: 'sawtooth', f0: 540, f1: 180, duration: 0.13, gain: 0.09 });
+          playTone(audioCtx, { type: 'square', f0: 820, f1: 240, duration: 0.09, gain: 0.06, delay: 0.03 });
+          break;
+        case 'popupSpike':
+          playNoise(audioCtx, { duration: 0.06, gain: 0.08, filterType: 'highpass', freq0: 2100 });
+          playTone(audioCtx, { type: 'triangle', f0: 420, f1: 980, duration: 0.065, gain: 0.075 });
+          break;
+        case 'flyingSpike':
+          playNoise(audioCtx, { duration: 0.14, gain: 0.085, filterType: 'bandpass', freq0: 2400, freq1: 680 });
+          playTone(audioCtx, { type: 'sawtooth', f0: 660, f1: 310, duration: 0.11, gain: 0.055 });
+          break;
+        case 'mimicWake':
+          playTone(audioCtx, { type: 'square', f0: 260, f1: 620, duration: 0.08, gain: 0.075 });
+          playTone(audioCtx, { type: 'sawtooth', f0: 520, f1: 220, duration: 0.09, gain: 0.06, delay: 0.05 });
+          break;
+        case 'mimicFlee':
+          playTone(audioCtx, { type: 'sine', f0: 560, f1: 980, duration: 0.065, gain: 0.065 });
+          playTone(audioCtx, { type: 'sine', f0: 780, f1: 1240, duration: 0.07, gain: 0.06, delay: 0.055 });
+          break;
+        case 'mimicCatch':
+          playTone(audioCtx, { type: 'triangle', f0: 520, f1: 1040, duration: 0.09, gain: 0.085 });
+          playTone(audioCtx, { type: 'sine', f0: 880, f1: 1320, duration: 0.12, gain: 0.08, delay: 0.06 });
+          break;
+        case 'fakeCpRocket':
+          playTone(audioCtx, { type: 'sawtooth', f0: 240, f1: 1180, duration: 0.24, gain: 0.085 });
+          playNoise(audioCtx, { duration: 0.22, gain: 0.075, filterType: 'bandpass', freq0: 1400, freq1: 420 });
           break;
       }
     } catch {

@@ -270,3 +270,50 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
 it('maps recall counts to clear ratings', () => {
   expect([0, 2, 3, 6, 7, 12, 13].map(getClearRating)).toEqual(['S', 'S', 'A', 'A', 'B', 'B', 'C']);
 });
+
+it('renders permanent left/down/right + attack controls and supports ?gym=1 quick bar', async () => {
+  const scene: M3Scene = {
+    retry: vi.fn(),
+    destroy: vi.fn(),
+    gymToggleDoubleJump: vi.fn(),
+    gymToggleDash: vi.fn(),
+    gymToggleWind: vi.fn(),
+    gymTeleport: vi.fn(),
+    gymResetTargets: vi.fn(),
+  };
+  vi.mocked(createM3Scene).mockImplementation(async (_host, _controls, onStatus, options) => {
+    expect(options).toEqual({ gymMode: true });
+    onStatus({
+      run: { ...createRun(), hasDoubleJump: true, hasDash: true, sectionTitle: 'GYM-00 · 罗德岛实验大仓库' },
+      gymMode: true,
+      gymWindEnabled: false,
+      dashReady: true,
+    });
+    return scene;
+  });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root!.render(
+    <MemoryRouter initialEntries={['/m3?gym=1']}>
+      <M3RescuePage />
+    </MemoryRouter>,
+  ));
+
+  expect(container.querySelector('[aria-label="向下/下劈方向"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="猫爪攻击"]')).not.toBeNull();
+  expect(container.querySelector('.m3-minimap')).toBeNull();
+  const gymBar = container.querySelector('.m3-gym-bar')!;
+  expect(gymBar).not.toBeNull();
+  const buttons = [...gymBar.querySelectorAll('button')];
+  await act(async () => buttons.find((b) => b.textContent?.includes('二段跳'))?.click());
+  await act(async () => buttons.find((b) => b.textContent?.includes('冲刺'))?.click());
+  await act(async () => buttons.find((b) => b.textContent?.includes('逆风'))?.click());
+  await act(async () => buttons.find((b) => b.textContent?.includes('重置'))?.click());
+  await act(async () => buttons.find((b) => b.textContent === 'C1')?.click());
+  expect(scene.gymToggleDoubleJump).toHaveBeenCalledOnce();
+  expect(scene.gymToggleDash).toHaveBeenCalledOnce();
+  expect(scene.gymToggleWind).toHaveBeenCalledOnce();
+  expect(scene.gymResetTargets).toHaveBeenCalledOnce();
+  expect(scene.gymTeleport).toHaveBeenCalledWith('C1');
+});

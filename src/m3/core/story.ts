@@ -14,7 +14,11 @@ export type StoryTriggerKey =
   | 'invisible_trap' | 'checkpoint' | 'closure_near' | 'closure_gift' | 'falling_trap'
   | 'sunlit_deck' | 'fake_doctor' | 'originite_pickup' | 'sanity_pickup'
   | 'greenhouse_enter' | 'training_enter' | 'pipeway_enter' | 'command_enter'
-  | 'prts_core_enter' | 'prts_core_scare';
+  | 'prts_core_enter' | 'prts_core_scare'
+  | 'drop_floor_prank' | 'killer_prop_prank' | 'popup_spike_prank' | 'flying_spike_prank'
+  | 'bomb_slug_prank' | 'drone_deflect_prank'
+  | 'mimic_crate_wake' | 'runaway_sanity_flee' | 'runaway_sanity_catch'
+  | 'fake_cp_trapped' | 'fake_cp_exposed';
 
 const SPEAKERS: Readonly<Record<StorySpeaker, Readonly<{ name: string; code: string }>>> = {
   elysium: { name: '极境', code: 'ELYSIUM' },
@@ -101,6 +105,39 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
   goal_doctor: [
     line('goal-doctor-1', 'doctor', '……先把我放下来。', 2200),
     line('goal-doctor-2', 'kaltsit', '回收完毕。回去体检。', 2400),
+  ],
+  drop_floor_prank: [
+    line('drop-floor-1', 'closure', '哎呀，那块甲板的螺丝我忘拧紧了！', 2200),
+  ],
+  killer_prop_prank: [
+    line('killer-prop-1', 'prts', '提示：标着 SAFE 的牌子通常最不安全。', 2300),
+  ],
+  popup_spike_prank: [
+    line('popup-spike-1', 'closure', '天上掉的龙门币哪有白捡的道理~', 2200),
+  ],
+  flying_spike_prank: [
+    line('flying-spike-1', 'prts', '侦测到高速违章飞刺，请注意低头。', 2200),
+  ],
+  bomb_slug_prank: [
+    line('bomb-slug-1', 'kaltsit', '那是高能源石虫。趁它红温把它拍远点。', 2400),
+  ],
+  drone_deflect_prank: [
+    line('drone-deflect-1', 'closure', '喂！别把我的试用版无人机弹反报废啊！', 2400),
+  ],
+  mimic_crate_wake: [
+    line('mimic-crate-1', 'closure', '哈哈！长腿源石箱咬猫啦！砍碎有赏！', 2300),
+  ],
+  runaway_sanity_flee: [
+    line('runaway-sanity-1', 'prts', '应急理智顶液长腿跑了！快冲刺或挥爪抓它！', 2400),
+  ],
+  runaway_sanity_catch: [
+    line('runaway-sanity-2', 'doctor', '……连理智液都要抓着喝吗？', 2200),
+  ],
+  fake_cp_trapped: [
+    line('fake-cp-1', 'kaltsit', '那是假检查点。定位已发回医务室。', 2400),
+  ],
+  fake_cp_exposed: [
+    line('fake-cp-2', 'closure', '啧，竟然先挥爪试探？防伪装意识很强嘛！', 2400),
   ],
 };
 
