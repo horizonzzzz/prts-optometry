@@ -40,7 +40,7 @@ import {
 } from './core/pranks';
 import { createInput, KEY_ACTIONS, type InputFrame } from './core/input';
 import { createFixedLoop } from './core/loop';
-import { createMovement, decideMovement, type MovementOptions } from './core/movement';
+import { createMovement, decideMovement, isDashInvulnerable, type MovementOptions } from './core/movement';
 import {
   activateCheckpoint,
   activateRoomCheckpoint,
@@ -55,6 +55,7 @@ import {
   grantShield,
   healOrShield,
   markFakeGoalHit,
+  markPrtsBossDefeated,
   markPrtsCoreDiscovered,
   markThornsMet,
   refillAtCheckpoint,
@@ -64,6 +65,17 @@ import {
   unlockClosureGear,
   unlockDoubleJump,
 } from './core/progress';
+import {
+  awakenPrtsBoss,
+  createPrtsBoss,
+  getPlayerBossCorePoint,
+  getPrtsBossPhaseForHp,
+  PRTS_BOSS_RULES,
+  resolveSlashOnPrtsBoss,
+  stepPrtsBoss,
+  type PrtsBossPattern,
+  type PrtsBossState,
+} from './core/prtsBoss';
 import { RULES } from './core/rules';
 import { buyShopItem, canBuyShopItem, getShopItem, SHOP_CATALOG } from './core/shop';
 import {
@@ -190,16 +202,24 @@ describe('M3 fixed-step movement', () => {
     expect(decideMovement(createMovement(), { ...idle, left: true, right: true }, true, 0).vx).toBe(0);
     expect(decideMovement(createMovement(), idle, true, 0).vx).toBe(0);
   });
-  it('simulates hold, release, apex and descent using discrete integration', () => {
-    const short = trajectory(1);
+  it('simulates variable jump height by hold duration using discrete integration', () => {
+    const tap1 = trajectory(1);
+    const tap3 = trajectory(3);
+    const tap6 = trajectory(6);
+    const tap10 = trajectory(10);
     const long = trajectory(20);
     long.slice(0, 4).forEach((y, i) => expect(y).toBeCloseTo(-8.4 * (i + 1)));
+    // 满按高度维持锁定包络 88.2px，短按/中按/长按高度随按键时长平滑递增
     expect(Math.min(...long)).toBeCloseTo(-88.2);
-    expect(Math.min(...short)).toBeCloseTo(-57.8);
+    expect(Math.abs(Math.min(...tap1))).toBeLessThan(32);
+    expect(Math.min(...tap1)).toBeGreaterThan(Math.min(...tap3));
+    expect(Math.min(...tap3)).toBeGreaterThan(Math.min(...tap6));
+    expect(Math.min(...tap6)).toBeGreaterThan(Math.min(...tap10));
+    expect(Math.min(...tap10)).toBeGreaterThan(Math.min(...long));
     expect(long[59]).toBeGreaterThan(0);
     const first = decideMovement(createMovement(), jump, true, 0);
     const cut = decideMovement(first.state, { ...idle, released: true }, false, -504);
-    expect(cut.vy).toBe(-480);
+    expect(cut.vy).toBeCloseTo(-504 * RULES.jumpCutMultiplier);
     expect(decideMovement(cut.state, idle, false, -444).vy).toBe(-444);
   });
   it('allows coyote jump for exactly five off-ground steps', () => {
@@ -352,8 +372,12 @@ describe('M3 input and run state', () => {
       purchasedShopItems: [],
       hasRadar: false,
       hasWindBoots: false,
+      hasClawAmp: false,
+      hasClawReach: false,
+      hasClawHaste: false,
       collectedLmdIds: [],
       discoveredPrtsCore: false,
+      defeatedPrtsBoss: false,
     });
     expect(finishStep(createRun(), false, true).status).toBe('complete');
   });
@@ -388,8 +412,12 @@ describe('M3 damage, pickups and progression', () => {
       purchasedShopItems: [],
       hasRadar: false,
       hasWindBoots: false,
+      hasClawAmp: false,
+      hasClawReach: false,
+      hasClawHaste: false,
       collectedLmdIds: [],
       discoveredPrtsCore: false,
+      defeatedPrtsBoss: false,
     });
     expect(TOTAL_ORIGINITE_COUNT).toBe(8);
     expect(createRun(5).totalOriginite).toBe(5);
@@ -756,16 +784,19 @@ describe('M3 story feed', () => {
       'sunlit_deck', 'fake_doctor', 'originite_pickup', 'sanity_pickup',
       'greenhouse_enter', 'training_enter', 'pipeway_enter', 'command_enter',
       'prts_core_enter', 'prts_core_scare',
+      'prts_boss_start', 'prts_boss_phase2', 'prts_boss_phase3', 'prts_boss_defeat',
       'drop_floor_prank', 'killer_prop_prank', 'popup_spike_prank', 'flying_spike_prank',
       'bomb_slug_prank', 'drone_deflect_prank',
       'mimic_crate_wake', 'runaway_sanity_flee', 'runaway_sanity_catch',
       'fake_cp_trapped', 'fake_cp_exposed',
       'chase_start', 'chase_caught',
     ]));
-    expect(keys).toHaveLength(35);
+    expect(keys).toHaveLength(39);
     const twoLineKeys = new Set<StoryTriggerKey>([
       'closure_near', 'closure_gift', 'closure_shop_buy', 'invisible_trap',
-      'originite_pickup', 'mimic_crate_wake', 'goal_doctor', 'prts_core_scare', 'chase_start',
+      'originite_pickup', 'mimic_crate_wake', 'goal_doctor', 'prts_core_scare',
+      'prts_boss_start', 'prts_boss_phase2', 'prts_boss_phase3', 'prts_boss_defeat',
+      'chase_start',
     ]);
     for (const key of keys) {
       const lines = STORY_TRIGGERS[key];
@@ -1490,7 +1521,7 @@ describe('M3 world physical reachability', () => {
     });
     expect(travelAtRise(naturalHeadwind, 0) + RULES.bodyWidth).toBeGreaterThan(chasmPx + 48);
 
-    // 验证棘刺【至高之术】将冲刺冷却缩短为 RULES.destrezaDashCooldownFrames
+    // 验证棘刺【至高之术】将冲刺冷却缩短为 RULES.destrezaDashCooldownFrames 且冲刺期间无敌
     const started = decideMovement(
       createMovement(),
       { ...idle, dashPressed: true },
@@ -1501,6 +1532,9 @@ describe('M3 world physical reachability', () => {
     );
     expect(started.state.dashCooldown).toBe(RULES.destrezaDashCooldownFrames);
     expect(RULES.destrezaDashCooldownFrames).toBeLessThan(RULES.dashCooldownFrames);
+    expect(isDashInvulnerable(started.state, true)).toBe(true);
+    expect(isDashInvulnerable(started.state, false)).toBe(false);
+    expect(isDashInvulnerable({ ...started.state, dashTimer: 0 }, true)).toBe(false);
   });
 });
 
@@ -1626,10 +1660,11 @@ describe('M3 extended input and environmental movement', () => {
 });
 
 describe('M3 closure shop', () => {
-  it('defines four streamlined practical and funny catalog items with exact prices', () => {
-    expect(SHOP_CATALOG).toHaveLength(4);
+  it('defines streamlined utility and combat catalog items with balanced prices for fixed world LMD', () => {
+    expect(SHOP_CATALOG).toHaveLength(7);
     expect(SHOP_CATALOG.map((item) => item.id)).toEqual([
       'emergency_potion', 'shield_capacitor', 'prts_radar', 'wind_boots',
+      'claw_amp', 'claw_reach', 'claw_haste',
     ]);
     expect(getShopItem('emergency_potion')).toMatchObject({
       id: 'emergency_potion', code: 'SANITY-MAX', price: 120, repeatable: true, icon: 'sanity',
@@ -1643,6 +1678,17 @@ describe('M3 closure shop', () => {
     expect(getShopItem('wind_boots')).toMatchObject({
       code: 'MAG-PAWS', price: 260, repeatable: false, icon: 'originite',
     });
+    expect(getShopItem('claw_amp')).toMatchObject({
+      code: 'CLAW-AMP', price: 280, repeatable: false, icon: 'originite',
+    });
+    expect(getShopItem('claw_reach')).toMatchObject({
+      code: 'CLAW-EXT', price: 260, repeatable: false, icon: 'device',
+    });
+    expect(getShopItem('claw_haste')).toMatchObject({
+      code: 'CLAW-SPD', price: 240, repeatable: false, icon: 'orundum',
+    });
+    const permanentTotal = SHOP_CATALOG.filter((i) => !i.repeatable).reduce((sum, i) => sum + i.price, 0);
+    expect(permanentTotal).toBe(1500);
 
     // 确保商店、通道名与剧情台词均不含打破第四面墙或剧透式游戏术语
     const metaPattern = /初见杀|防坑|避坑|需冲刺|需要冲刺|需二段跳|追捕逃命|寻极境|寻可露希尔|需冲刺寻棘刺/;
@@ -1708,6 +1754,15 @@ describe('M3 closure shop', () => {
 
     const boots = buyShopItem(rich, 'wind_boots');
     expect(boots.run).toMatchObject({ lmd: 1740, hasWindBoots: true, purchasedShopItems: ['wind_boots'] });
+
+    const amp = buyShopItem(rich, 'claw_amp');
+    expect(amp.run).toMatchObject({ lmd: 1720, hasClawAmp: true, purchasedShopItems: ['claw_amp'] });
+
+    const reach = buyShopItem(rich, 'claw_reach');
+    expect(reach.run).toMatchObject({ lmd: 1740, hasClawReach: true, purchasedShopItems: ['claw_reach'] });
+
+    const haste = buyShopItem(rich, 'claw_haste');
+    expect(haste.run).toMatchObject({ lmd: 1760, hasClawHaste: true, purchasedShopItems: ['claw_haste'] });
 
     expect(buyShopItem({ ...createRun(), lmd: 50, hp: 2 }, 'emergency_potion')).toEqual({
       run: { ...createRun(), lmd: 50, hp: 2 }, bought: false, reason: 'insufficient_lmd',
@@ -1980,9 +2035,28 @@ describe('M3 light combat and Gym Warehouse', () => {
     expect(airPogo.justStarted).toBe(true);
     expect(airPogo.dir).toBe('down');
     expect(airPogo.state.activeFrames).toBe(COMBAT_RULES.slashActiveFrames);
-    // 冷却期间拒绝连续触发
+    // 冷却期间拒绝连续触发；装配高频攻速道具后冷却从 16 帧缩短至 8 帧
     const blocked = stepCombat(airPogo.state, { attackPressed: true, down: true, grounded: false, facing: 1 });
     expect(blocked.justStarted).toBe(false);
+    const fast = stepCombat(createCombatState(), {
+      attackPressed: true, down: false, grounded: true, facing: 1,
+      cooldownFrames: COMBAT_RULES.fastSlashCooldownFrames,
+    });
+    expect(fast.state.cooldownFrames).toBe(COMBAT_RULES.fastSlashCooldownFrames);
+    expect(fast.state.cooldownFrames).toBeLessThan(COMBAT_RULES.slashCooldownFrames);
+
+    // 装配晶簇延伸刃后，攻击判定框面积按 extendedRangeMultiplier 同步放大
+    const sampleRect: Rect = { x: 100, y: 300, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    const normalBox = getSlashHitbox(sampleRect, fast.state, 1)!;
+    const extendedBox = getSlashHitbox(sampleRect, fast.state, COMBAT_RULES.extendedRangeMultiplier)!;
+    expect(extendedBox.width).toBeGreaterThan(normalBox.width);
+    expect(extendedBox.height).toBeGreaterThan(normalBox.height);
+
+    // 装配源石晶爪增幅器后，2 血源石虫可一爪秒杀
+    const ampSlug = createPatrolEnemy({ id: 'slug_amp', kind: 'slug', x: 122, y: 310, minX: 100, maxX: 200 });
+    const ampHit = resolveSlashOnEnemies(fast.state, sampleRect, [ampSlug], { damageBonus: 1 });
+    expect(ampHit.defeatedCount).toBe(1);
+    expect(ampHit.enemies[0].alive).toBe(false);
   });
 
   it('resolves slash hits, pogo bounce, prank slug surge and gym auto-respawn', () => {
@@ -2280,5 +2354,218 @@ describe('M3 light combat and Gym Warehouse', () => {
       attackDir: null,
     });
     expect(backToFall.anim).toBe('jump_fall');
+  });
+});
+
+describe('PRTS Core secret high-difficulty Boss', () => {
+  it('awakens from dormant, runs all 6 danmaku patterns, supports slash/pogo/parry-orb counter, phases and defeat', () => {
+    expect(getTrackBaseVolume('boss_luanxu')).toBeGreaterThan(0);
+    expect(getRoomBgmTrack('prts_core')).toBe('silence');
+    // 三个阶段血量严格递增：P1(8) < P2(12) < P3(16)，总计 36 HP
+    expect(PRTS_BOSS_RULES.phase1Hp).toBeLessThan(PRTS_BOSS_RULES.phase2Hp);
+    expect(PRTS_BOSS_RULES.phase2Hp).toBeLessThan(PRTS_BOSS_RULES.phase3Hp);
+    expect(PRTS_BOSS_RULES.phase1Hp + PRTS_BOSS_RULES.phase2Hp + PRTS_BOSS_RULES.phase3Hp).toBe(PRTS_BOSS_RULES.maxHp);
+    expect(getPrtsBossPhaseForHp(PRTS_BOSS_RULES.maxHp)).toBe(1);
+    expect(getPrtsBossPhaseForHp(PRTS_BOSS_RULES.phase2Threshold)).toBe(2);
+    expect(getPrtsBossPhaseForHp(PRTS_BOSS_RULES.phase3Threshold)).toBe(3);
+
+    let boss = createPrtsBoss(232, 314, false);
+    expect(boss.mode).toBe('dormant');
+    expect(boss.hp).toBe(PRTS_BOSS_RULES.maxHp);
+
+    boss = awakenPrtsBoss(boss);
+    expect(boss.mode).toBe('awakening');
+    const safePlayer: Rect = { x: 64, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    let enteredFight = false;
+    for (let f = 0; f < PRTS_BOSS_RULES.awakeningFrames + 2; f += 1) {
+      const step = stepPrtsBoss(boss, safePlayer, 1 / 60, true);
+      boss = step.boss;
+      if (step.events.justEnteredFighting) enteredFight = true;
+    }
+    expect(enteredFight).toBe(true);
+    expect(boss.mode).toBe('fighting');
+
+    // 验证 6 种弹幕模式都能产出预期子弹 / 激光 / 定时十字爆裂雷
+    const allPatterns: readonly PrtsBossPattern[] = [
+      'aimed_lance_volley',
+      'diamond_ring_burst',
+      'cross_laser_grid',
+      'spiral_bloom',
+      'curtain_rain',
+      'orbit_sweep_dive',
+    ];
+    for (const pat of allPatterns) {
+      let testBoss: PrtsBossState = {
+        ...boss,
+        phase: 2,
+        pattern: pat,
+        patternFrames: 0,
+        recoveryFrames: 0,
+        bullets: [],
+        lasers: [],
+      };
+      let producedBullets = 0;
+      let producedLasers = 0;
+      let mineBoom = false;
+      for (let f = 0; f < 170; f += 1) {
+        const res = stepPrtsBoss(testBoss, safePlayer, 1 / 60, true);
+        testBoss = res.boss;
+        producedBullets = Math.max(producedBullets, testBoss.bullets.length);
+        producedLasers = Math.max(producedLasers, testBoss.lasers.length);
+        if (res.events.mineExploded) mineBoom = true;
+      }
+      if (pat === 'cross_laser_grid') {
+        expect(producedLasers).toBeGreaterThan(0);
+      } else {
+        expect(producedBullets).toBeGreaterThan(0);
+      }
+      if (pat === 'orbit_sweep_dive') {
+        expect(mineBoom).toBe(true);
+      }
+    }
+
+    // 验证空中下劈 Pogo 命中 Boss 扣血并触发弹跳
+    const pogoCombat = stepCombat(createCombatState(), { attackPressed: true, down: true, grounded: false, facing: 1 }).state;
+    const aboveBoss: Rect = {
+      x: boss.x - RULES.bodyWidth / 2,
+      y: boss.y - boss.hitHeight / 2 - RULES.bodyHeight + 6,
+      width: RULES.bodyWidth,
+      height: RULES.bodyHeight,
+    };
+    const pogoRes = resolveSlashOnPrtsBoss(pogoCombat, aboveBoss, boss);
+    expect(pogoRes.hitBoss).toBe(true);
+    expect(pogoRes.pogoTriggered).toBe(true);
+    expect(pogoRes.pogoVy).toBe(COMBAT_RULES.pogoBounceVy);
+    expect(pogoRes.boss.hp).toBe(PRTS_BOSS_RULES.maxHp - PRTS_BOSS_RULES.pogoDamage);
+
+    // 验证挥爪弹反可弹反核弹并回轰 Boss 造成高额伤害
+    const withParryOrb = {
+      ...pogoRes.boss,
+      bullets: [{
+        id: 'parry_test_1',
+        kind: 'parry_orb' as const,
+        owner: 'boss' as const,
+        x: 200,
+        y: 356,
+        vx: -120,
+        vy: 0,
+        radius: 9,
+        deflectable: true,
+        lifeFrames: 180,
+        ageFrames: 0,
+      }],
+    };
+    const slashRight = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state;
+    const deflectRes = resolveSlashOnPrtsBoss(
+      slashRight,
+      { x: 174, y: 344, width: RULES.bodyWidth, height: RULES.bodyHeight },
+      withParryOrb,
+    );
+    expect(deflectRes.deflectedCount).toBe(1);
+    expect(deflectRes.boss.bullets[0].kind).toBe('counter_bolt');
+    expect(deflectRes.boss.bullets[0].owner).toBe('player');
+
+    let counterBoss = deflectRes.boss;
+    let counterHit = false;
+    for (let f = 0; f < 90; f += 1) {
+      const s = stepPrtsBoss(counterBoss, safePlayer, 1 / 60, true);
+      counterBoss = s.boss;
+      if (s.events.counterHitBoss) { counterHit = true; break; }
+    }
+    expect(counterHit).toBe(true);
+    expect(counterBoss.hp).toBe(pogoRes.boss.hp - PRTS_BOSS_RULES.counterOrbDamage);
+
+    // 验证阶段切换（进入 phase_shift 并清屏弹幕，且掉落 1 加血 + 1 加护盾补给道具）与最终击破碎裂
+    const nearP2 = { ...boss, hp: PRTS_BOSS_RULES.phase2Threshold + 1 };
+    const slashP2 = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state;
+    const hitP2 = resolveSlashOnPrtsBoss(
+      slashP2,
+      { x: nearP2.x - nearP2.hitWidth / 2 - 20, y: nearP2.y - 10, width: RULES.bodyWidth, height: RULES.bodyHeight },
+      nearP2,
+      { damageBonus: 1 },
+    );
+    expect(hitP2.enteredPhase).toBe(2);
+    expect(hitP2.boss.hp).toBe(nearP2.hp - (PRTS_BOSS_RULES.slashDamage + 1));
+    expect(hitP2.boss.mode).toBe('phase_shift');
+    expect(hitP2.boss.bullets).toHaveLength(0);
+    expect(hitP2.boss.drops.map((d) => d.kind).sort()).toEqual(['sanity', 'shield']);
+
+    // 掉落物落地后可被玩家拾取并分别触发加血与加护盾事件
+    let dropBoss = hitP2.boss;
+    for (let f = 0; f < 50; f += 1) {
+      dropBoss = stepPrtsBoss(dropBoss, { x: 20, y: 358, width: RULES.bodyWidth, height: RULES.bodyHeight }, 1 / 60, true).boss;
+    }
+    expect(dropBoss.drops).toHaveLength(2);
+    const firstDrop = dropBoss.drops[0];
+    const pickupRes = stepPrtsBoss(
+      dropBoss,
+      { x: firstDrop.x - 8, y: firstDrop.y - 8, width: RULES.bodyWidth, height: RULES.bodyHeight },
+      1 / 60,
+      true,
+    );
+    expect(pickupRes.events.collectedDropKinds).toContain(firstDrop.kind);
+    expect(pickupRes.boss.drops).toHaveLength(1);
+
+    const nearDead = { ...boss, hp: 2, phase: 3 as const };
+    const killSlash = stepCombat(createCombatState(), { attackPressed: true, down: false, grounded: true, facing: 1 }).state;
+    const killed = resolveSlashOnPrtsBoss(
+      killSlash,
+      { x: nearDead.x - nearDead.hitWidth / 2 - 20, y: nearDead.y - 10, width: RULES.bodyWidth, height: RULES.bodyHeight },
+      nearDead,
+    );
+    expect(killed.boss.mode).toBe('shattering');
+    let shattered = killed.boss;
+    let defeatedNow = false;
+    for (let f = 0; f < PRTS_BOSS_RULES.shatteringFrames + 2; f += 1) {
+      const s = stepPrtsBoss(shattered, safePlayer, 1 / 60, true);
+      shattered = s.boss;
+      if (s.events.justDefeated) defeatedNow = true;
+    }
+    expect(defeatedNow).toBe(true);
+    expect(shattered.mode).toBe('defeated');
+
+    const clearedRun = markPrtsBossDefeated(createRun());
+    expect(clearedRun.defeatedPrtsBoss).toBe(true);
+    expect(clearedRun.discoveredPrtsCore).toBe(true);
+
+    // 验证 PRTS Boss 战东方风格单点判定箱：擦过角色身体外角不扣血，命中中心核心点才判定受击
+    const core = getPlayerBossCorePoint(safePlayer);
+    const grazeBulletBoss: PrtsBossState = {
+      ...boss,
+      bullets: [{
+        id: 'graze_corner',
+        kind: 'crimson_diamond',
+        owner: 'boss',
+        x: safePlayer.x,
+        y: safePlayer.y,
+        vx: 0,
+        vy: 0,
+        radius: 6,
+        deflectable: false,
+        lifeFrames: 60,
+        ageFrames: 0,
+      }],
+    };
+    const grazed = stepPrtsBoss(grazeBulletBoss, safePlayer, 1 / 60, false);
+    expect(grazed.events.damageSourceX).toBeNull();
+
+    const directCoreBoss: PrtsBossState = {
+      ...boss,
+      bullets: [{
+        id: 'hit_core',
+        kind: 'crimson_diamond',
+        owner: 'boss',
+        x: core.x + 2,
+        y: core.y,
+        vx: 0,
+        vy: 0,
+        radius: 6,
+        deflectable: false,
+        lifeFrames: 60,
+        ageFrames: 0,
+      }],
+    };
+    const coreHit = stepPrtsBoss(directCoreBoss, safePlayer, 1 / 60, false);
+    expect(coreHit.events.damageSourceX).not.toBeNull();
   });
 });

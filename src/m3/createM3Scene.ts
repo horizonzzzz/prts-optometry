@@ -23,6 +23,7 @@ import catSheetUrl from '../../assets/m3/m3-cat-sheet.png';
 import mimicsSheetUrl from '../../assets/m3/mimics-sheet.png';
 import npcsExtraSheetUrl from '../../assets/m3/npcs-extra-sheet.png';
 import npcsSheetUrl from '../../assets/m3/npcs-sheet.png';
+import prtsBossSheetUrl from '../../assets/m3/prts-boss-sheet.png';
 import { createCatAnimState, updateCatAnim, type CatAnimState } from './core/animation';
 import {
   createChaseState,
@@ -68,7 +69,18 @@ import {
 } from './core/pranks';
 import type { GameInput } from './core/input';
 import { createFixedLoop } from './core/loop';
-import { createMovement, decideMovement } from './core/movement';
+import { createMovement, decideMovement, isDashInvulnerable } from './core/movement';
+import {
+  awakenPrtsBoss,
+  createPrtsBoss,
+  getPlayerBossCorePoint,
+  PRTS_BOSS_RULES,
+  resolveSlashOnPrtsBoss,
+  stepPrtsBoss,
+  type PrtsBossMode,
+  type PrtsBossPhase,
+  type PrtsBossState,
+} from './core/prtsBoss';
 import {
   activateRoomCheckpoint,
   addLmd,
@@ -81,6 +93,7 @@ import {
   grantShield,
   healOrShield,
   markFakeGoalHit,
+  markPrtsBossDefeated,
   markPrtsCoreDiscovered,
   markThornsMet,
   refillAtCheckpoint,
@@ -127,6 +140,7 @@ import {
   MIMIC_SHEET_KEY,
   NPC_EXTRA_SHEET_KEY,
   NPC_SHEET_KEY,
+  PRTS_BOSS_SHEET_KEY,
   type SceneVisuals,
 } from './render/drawScene';
 import { createM3Audio } from './render/m3Audio';
@@ -151,6 +165,14 @@ export type M3AbilityUnlockEvent = Readonly<{
   at: number;
 }>;
 
+export type M3PrtsBossSnapshot = Readonly<{
+  active: boolean;
+  hp: number;
+  maxHp: number;
+  phase: PrtsBossPhase;
+  mode: PrtsBossMode;
+}>;
+
 export type M3SceneSnapshot = Readonly<{
   run: Run;
   activeStory?: StoryLine;
@@ -159,6 +181,8 @@ export type M3SceneSnapshot = Readonly<{
   nearClosure?: boolean;
   nearVine?: boolean;
   prtsScareAt?: number;
+  prtsBoss?: M3PrtsBossSnapshot;
+  prtsBossRewardModalAt?: number;
   quickRespawnAt?: number;
   abilityUnlock?: M3AbilityUnlockEvent;
   unlockedCheckpointRooms?: readonly RoomId[];
@@ -297,6 +321,7 @@ export function createM3Scene(
     let storyFeed: StoryFeed = createStoryFeed();
     let elapsedMs = 0;
     let prtsScareAt: number | undefined;
+    let prtsBossRewardModalAt: number | undefined;
     let quickRespawnAt: number | undefined;
     let lastAbilityUnlock: M3AbilityUnlockEvent | undefined;
     const audio = createM3Audio(reducedMotion);
@@ -352,6 +377,18 @@ export function createM3Scene(
       private chaseDoctorTag: Phaser.GameObjects.Text | null = null;
       private chaseDocX = 0;
       private chaseDocY = 0;
+      private prtsBoss: PrtsBossState | null = null;
+      private prtsBossSprite: Phaser.GameObjects.Sprite | null = null;
+      private prtsBossGlow: Phaser.GameObjects.Image | null = null;
+      private prtsBossGfx: Phaser.GameObjects.Graphics | null = null;
+      private prtsBossTag: Phaser.GameObjects.Text | null = null;
+      private prtsBossDropVisuals = new Map<string, {
+        sprite: Phaser.GameObjects.Image;
+        glow: Phaser.GameObjects.Image;
+        tag: Phaser.GameObjects.Text;
+      }>();
+      private prtsBossCurrentAnim = '';
+      private prtsBossShotSfxCooldownMs = 0;
       private enemyGfx!: Phaser.GameObjects.Graphics;
       private animState: CatAnimState = createCatAnimState();
       private invulnTimerMs = 0;
@@ -380,6 +417,8 @@ export function createM3Scene(
       private lastEmittedNearClosure?: boolean;
       private lastEmittedNearVine?: boolean;
       private lastEmittedScareAt?: number;
+      private lastEmittedBossKey = '';
+      private lastEmittedBossRewardAt?: number;
       private lastEmittedQuickRespawnAt?: number;
       private lastEmittedAbilityUnlockAt?: number;
       private lastEmittedUnlockedCpCount = 0;
@@ -412,6 +451,9 @@ export function createM3Scene(
         }
         if (!this.textures.exists(DOCTOR_CHASE_SHEET_KEY)) {
           this.load.spritesheet(DOCTOR_CHASE_SHEET_KEY, doctorChaseSheetUrl, { frameWidth: 80, frameHeight: 80 });
+        }
+        if (!this.textures.exists(PRTS_BOSS_SHEET_KEY)) {
+          this.load.spritesheet(PRTS_BOSS_SHEET_KEY, prtsBossSheetUrl, { frameWidth: 96, frameHeight: 96 });
         }
         if (!this.textures.exists(BG_INFIRMARY_KEY)) this.load.image(BG_INFIRMARY_KEY, bgInfirmaryUrl);
         if (!this.textures.exists(BG_INTERIOR_KEY)) this.load.image(BG_INTERIOR_KEY, bgInteriorUrl);
@@ -495,6 +537,14 @@ export function createM3Scene(
           this.chaseDoctorTag = null;
           this.chaseDocX = spawnX - 34;
           this.chaseDocY = spawnY + RULES.bodyHeight;
+          this.prtsBoss = null;
+          this.prtsBossSprite = null;
+          this.prtsBossGlow = null;
+          this.prtsBossGfx = null;
+          this.prtsBossTag = null;
+          this.prtsBossDropVisuals.clear();
+          this.prtsBossCurrentAnim = '';
+          this.prtsBossShotSfxCooldownMs = 0;
           this.animState = createCatAnimState();
           if (data?.facing) {
             this.movement.facing = data.facing;
@@ -512,6 +562,7 @@ export function createM3Scene(
           this.nearVine = false;
           this.springCooldowns = level.springs.map(() => 0);
           this.loop.reset();
+          audio.setBgmOverride(null, 420);
           audio.setRoomTheme(this.room.theme);
 
           const world = this.physics.world;
@@ -608,6 +659,73 @@ export function createM3Scene(
               backgroundColor: '#0b1016cc',
               padding: { x: 4, y: 1 },
             }).setOrigin(0.5, 1).setDepth(19);
+          }
+
+          if (level.prtsCore && !gymMode && !chaseMode) {
+            const anchorX = level.prtsCore.x + level.prtsCore.width / 2;
+            const anchorY = level.prtsCore.y - 38;
+            this.prtsBoss = createPrtsBoss(anchorX, anchorY, run.defeatedPrtsBoss);
+            this.visuals.setPrtsCoreVisualVisible(false);
+            if (!this.anims.exists('prts-boss-idle')) {
+              this.anims.create({
+                key: 'prts-boss-idle',
+                frames: this.anims.generateFrameNumbers(PRTS_BOSS_SHEET_KEY, { start: 0, end: 5 }),
+                frameRate: 7,
+                repeat: -1,
+              });
+              this.anims.create({
+                key: 'prts-boss-cast',
+                frames: this.anims.generateFrameNumbers(PRTS_BOSS_SHEET_KEY, { start: 6, end: 11 }),
+                frameRate: 10,
+                repeat: -1,
+              });
+              this.anims.create({
+                key: 'prts-boss-overdrive',
+                frames: this.anims.generateFrameNumbers(PRTS_BOSS_SHEET_KEY, { start: 12, end: 17 }),
+                frameRate: 11,
+                repeat: -1,
+              });
+              this.anims.create({
+                key: 'prts-boss-hit',
+                frames: this.anims.generateFrameNumbers(PRTS_BOSS_SHEET_KEY, { start: 18, end: 19 }),
+                frameRate: 14,
+                repeat: 0,
+              });
+              this.anims.create({
+                key: 'prts-boss-shatter',
+                frames: this.anims.generateFrameNumbers(PRTS_BOSS_SHEET_KEY, { start: 20, end: 23 }),
+                frameRate: 4,
+                repeat: 0,
+              });
+            }
+            this.prtsBossGlow = this.add.image(anchorX, anchorY, TEX.glowOrb)
+              .setTint(THEME.hazard)
+              .setDisplaySize(172, 172)
+              .setBlendMode(Phaser.BlendModes.ADD)
+              .setAlpha(run.defeatedPrtsBoss ? 0 : 0.45)
+              .setDepth(15);
+            this.prtsBossSprite = this.add.sprite(anchorX, anchorY, PRTS_BOSS_SHEET_KEY, 0)
+              .setOrigin(0.5)
+              .setDepth(16)
+              .setVisible(!run.defeatedPrtsBoss);
+            if (!run.defeatedPrtsBoss) {
+              this.prtsBossSprite.play('prts-boss-idle');
+              this.prtsBossCurrentAnim = 'prts-boss-idle';
+            }
+            this.prtsBossGfx = this.add.graphics().setDepth(21);
+            this.prtsBossTag = this.add.text(
+              anchorX,
+              anchorY - 62,
+              run.defeatedPrtsBoss ? 'PRTS // 核心已静默' : 'PRTS // 底层核心',
+              {
+                fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
+                fontSize: '9px',
+                fontStyle: 'bold',
+                color: run.defeatedPrtsBoss ? '#94a3b8' : '#ff8a95',
+                backgroundColor: '#12080ee6',
+                padding: { x: 6, y: 2 },
+              },
+            ).setOrigin(0.5).setDepth(19);
           }
 
           for (const prop of this.pranks.killerProps) {
@@ -1494,31 +1612,321 @@ export function createM3Scene(
           }
         }
 
-        // M3 正式半像素猫爪挥击 / 空中下劈特效精灵
+        // M3 正式半像素猫爪挥击 / 空中下劈特效精灵（随「晶簇延伸刃」同步缩放视觉大小）
+        this.drawPrtsBossVisuals();
         const playerRect = { x: this.body.x, y: this.body.y, width: this.body.width, height: this.body.height };
-        const box = getSlashHitbox(playerRect, this.combat);
+        const rangeMult = run.hasClawReach ? COMBAT_RULES.extendedRangeMultiplier : 1;
+        const box = getSlashHitbox(playerRect, this.combat, rangeMult);
         if (!box || !this.slashSprite) {
           this.slashSprite?.setVisible(false);
           return;
         }
-        const elapsedSlash = COMBAT_RULES.slashActiveFrames - this.combat.activeFrames;
-        const stepIdx = Math.min(3, Math.floor((elapsedSlash / COMBAT_RULES.slashActiveFrames) * 4));
+        const activeTotal = run.hasClawHaste
+          ? Math.min(COMBAT_RULES.slashActiveFrames, COMBAT_RULES.fastSlashCooldownFrames)
+          : COMBAT_RULES.slashActiveFrames;
+        const elapsedSlash = Math.max(0, activeTotal - this.combat.activeFrames);
+        const stepIdx = Math.min(3, Math.floor((elapsedSlash / activeTotal) * 4));
         const cx = Math.round(box.x + box.width / 2);
         const cy = Math.round(box.y + box.height / 2);
+        const visualScale = 0.85 * rangeMult;
+        if (run.hasClawAmp) this.slashSprite.setTint(0xfef08a);
+        else this.slashSprite.clearTint();
         if (this.combat.dir === 'down') {
           this.slashSprite
-            .setPosition(cx, cy + 2)
+            .setPosition(cx, cy + Math.round(2 * rangeMult))
             .setFrame(4 + stepIdx)
             .setFlipX(this.movement.facing === -1)
-            .setScale(0.85)
+            .setScale(visualScale)
             .setVisible(true);
         } else {
+          const offsetX = Math.round(4 * rangeMult);
           this.slashSprite
-            .setPosition(cx + (this.combat.dir === 'right' ? 4 : -4), cy)
+            .setPosition(cx + (this.combat.dir === 'right' ? offsetX : -offsetX), cy)
             .setFrame(stepIdx)
             .setFlipX(this.combat.dir === 'left')
-            .setScale(0.85)
+            .setScale(visualScale)
             .setVisible(true);
+        }
+      }
+
+      private drawPrtsBossVisuals() {
+        if (!this.prtsBoss || !this.prtsBossGfx) return;
+        const boss = this.prtsBoss;
+        const gfx = this.prtsBossGfx;
+        gfx.clear();
+
+        const t = elapsedMs * 0.001;
+        const isCombatActive = boss.mode === 'awakening' || boss.mode === 'fighting' || boss.mode === 'phase_shift';
+
+        // 1. PRTS 底层核心防火墙（战斗中封锁东侧出口，确保整个 768×432 竞技场完全可见）
+        if (isCombatActive || boss.mode === 'shattering') {
+          const fx = boss.arena.firewallX;
+          const pulse = reducedMotion ? 0.8 : 0.62 + Math.abs(Math.sin(t * 7)) * 0.34;
+          gfx.fillStyle(0xd93848, 0.16 * pulse).fillRect(fx - 4, 16, 12, boss.arena.floorY - 16);
+          gfx.lineStyle(2.5, 0xff4d6d, 0.92 * pulse).lineBetween(fx, 16, fx, boss.arena.floorY);
+          gfx.lineStyle(1, 0xffe4e6, 0.72 * pulse).lineBetween(fx + 3, 16, fx + 3, boss.arena.floorY);
+          for (let y = 36; y < boss.arena.floorY - 16; y += 36) {
+            const dy = reducedMotion ? y : y + ((t * 48) % 36) - 18;
+            gfx.lineStyle(1.2, 0xff8a95, 0.65)
+              .strokePoints([
+                new Phaser.Math.Vector2(fx, dy - 6),
+                new Phaser.Math.Vector2(fx + 5, dy),
+                new Phaser.Math.Vector2(fx, dy + 6),
+                new Phaser.Math.Vector2(fx - 5, dy),
+              ], true);
+          }
+        }
+
+        // 2. Boss 3D 像素精灵本体、相位光环与受击/碎裂表现
+        if (this.prtsBossSprite && this.prtsBossGlow) {
+          if (boss.mode === 'defeated') {
+            this.prtsBossSprite.setVisible(false);
+            this.prtsBossGlow.setVisible(false);
+            // 击败后保留休眠底座微光
+            gfx.lineStyle(1.5, 0x475569, 0.55)
+              .strokePoints([
+                new Phaser.Math.Vector2(boss.homeX, boss.homeY + 26),
+                new Phaser.Math.Vector2(boss.homeX + 18, boss.homeY + 34),
+                new Phaser.Math.Vector2(boss.homeX, boss.homeY + 42),
+                new Phaser.Math.Vector2(boss.homeX - 18, boss.homeY + 34),
+              ], true);
+            if (this.prtsBossTag) {
+              this.prtsBossTag.setPosition(boss.homeX, boss.homeY + 8)
+                .setText('PRTS // 核心已静默')
+                .setColor('#94a3b8')
+                .setVisible(true);
+            }
+            return;
+          }
+
+          const hoverOffset = boss.mode === 'dormant' && !reducedMotion ? Math.sin(t * 2.1) * 6 : 0;
+          const glitchX = (boss.phase === 3 || boss.mode === 'phase_shift' || boss.mode === 'shattering') && !reducedMotion && Math.floor(elapsedMs / 75) % 4 === 0
+            ? ((Math.floor(elapsedMs / 37) % 3) - 1) * 2
+            : 0;
+          const bx = Math.round(boss.x + glitchX);
+          const by = Math.round(boss.y + hoverOffset);
+
+          this.prtsBossSprite.setVisible(true).setPosition(bx, by);
+          this.prtsBossGlow.setVisible(true).setPosition(bx, by);
+
+          const scaleBoost = boss.mode === 'phase_shift' ? 1.14 : boss.phase === 3 ? 1.08 : 1.0;
+          this.prtsBossSprite.setScale(scaleBoost);
+          const glowSize = boss.phase === 3 ? 210 : boss.mode === 'dormant' ? 146 : 182;
+          this.prtsBossGlow
+            .setDisplaySize(glowSize, glowSize)
+            .setTint(boss.hitFlashFrames > 0 ? 0xffffff : boss.phase === 3 ? 0xff2a55 : THEME.hazard)
+            .setAlpha(boss.mode === 'dormant' ? 0.36 + Math.abs(Math.sin(t * 2.2)) * 0.22 : 0.52 + Math.abs(Math.sin(t * 4.5)) * 0.25);
+
+          let targetAnim = 'prts-boss-idle';
+          if (boss.mode === 'shattering') targetAnim = 'prts-boss-shatter';
+          else if (boss.hitFlashFrames > 4) targetAnim = 'prts-boss-hit';
+          else if (boss.phase >= 2 || boss.mode === 'phase_shift') targetAnim = 'prts-boss-overdrive';
+          else if (boss.casting || boss.mode === 'awakening') targetAnim = 'prts-boss-cast';
+
+          if (targetAnim !== this.prtsBossCurrentAnim && this.anims.exists(targetAnim)) {
+            this.prtsBossCurrentAnim = targetAnim;
+            this.prtsBossSprite.play(targetAnim, true);
+          }
+
+          if (this.prtsBossTag) {
+            if (boss.mode === 'dormant') {
+              this.prtsBossTag.setPosition(bx, by - 58).setText('PRTS // 底层核心').setColor('#ff8a95').setVisible(true);
+            } else {
+              this.prtsBossTag.setVisible(false);
+            }
+          }
+
+          // 阶段切换扩散菱形冲击波
+          if (boss.mode === 'phase_shift' || boss.mode === 'awakening') {
+            const total = boss.mode === 'phase_shift' ? PRTS_BOSS_RULES.phaseShiftFrames : PRTS_BOSS_RULES.awakeningFrames;
+            const prog = 1 - boss.modeFrames / total;
+            const rad = 36 + prog * 150;
+            const alpha = Math.max(0.05, 1 - prog);
+            gfx.lineStyle(2.5, 0xff4d6d, alpha).strokePoints([
+              new Phaser.Math.Vector2(bx, by - rad),
+              new Phaser.Math.Vector2(bx + rad * 0.82, by),
+              new Phaser.Math.Vector2(bx, by + rad),
+              new Phaser.Math.Vector2(bx - rad * 0.82, by),
+            ], true);
+            gfx.lineStyle(1.2, 0xffffff, alpha * 0.8).strokePoints([
+              new Phaser.Math.Vector2(bx, by - rad * 0.68),
+              new Phaser.Math.Vector2(bx + rad * 0.56, by),
+              new Phaser.Math.Vector2(bx, by + rad * 0.68),
+              new Phaser.Math.Vector2(bx - rad * 0.56, by),
+            ], true);
+          }
+        }
+
+        // 3. PRTS 矩阵激光（先闪烁预警细线 -> 后爆发耀眼白红光束）
+        for (const laser of boss.lasers) {
+          if (laser.telegraphFrames > 0) {
+            const ratio = 1 - laser.telegraphFrames / Math.max(1, laser.maxTelegraphFrames);
+            const blink = laser.telegraphFrames % 6 < 3 ? 0.95 : 0.42;
+            gfx.lineStyle(1.5 + ratio * 2.5, 0xff4d6d, blink * (0.45 + ratio * 0.55));
+            gfx.lineBetween(laser.x1, laser.y1, laser.x2, laser.y2);
+            gfx.lineStyle(1, 0xffe4e6, blink * 0.7);
+            gfx.lineBetween(laser.x1, laser.y1, laser.x2, laser.y2);
+          } else if (laser.activeFrames > 0) {
+            const fade = Math.min(1, laser.activeFrames / 6);
+            gfx.lineStyle(laser.width + 6, 0xd93848, 0.34 * fade);
+            gfx.lineBetween(laser.x1, laser.y1, laser.x2, laser.y2);
+            gfx.lineStyle(laser.width, 0xff2a55, 0.92 * fade);
+            gfx.lineBetween(laser.x1, laser.y1, laser.x2, laser.y2);
+            gfx.lineStyle(Math.max(4, laser.width * 0.42), 0xffffff, 0.98 * fade);
+            gfx.lineBetween(laser.x1, laser.y1, laser.x2, laser.y2);
+          }
+        }
+
+        // 4. 多形态 PRTS 弹幕渲染（深红源石菱弹 / 黑曜棱枪 / 青白可弹反核弹 / 十字爆裂雷 / 玩家弹反光弹）
+        for (const b of boss.bullets) {
+          const bx = Math.round(b.x);
+          const by = Math.round(b.y);
+          const r = b.radius;
+
+          if (b.kind === 'parry_orb') {
+            // 青白高辨识度可弹反核心弹（外圈旋转青环 + 亮白菱心，提醒玩家可用猫爪劈回）
+            const pulse = 1 + Math.sin(t * 14 + b.ageFrames * 0.2) * 0.14;
+            gfx.fillStyle(0x38bdf8, 0.28).fillCircle(bx, by, (r + 5) * pulse);
+            gfx.lineStyle(2, 0x7dd3fc, 0.96).strokeCircle(bx, by, (r + 1.5) * pulse);
+            gfx.fillStyle(0xe0f2fe, 1).fillPoints([
+              new Phaser.Math.Vector2(bx, by - r * 0.85),
+              new Phaser.Math.Vector2(bx + r * 0.72, by),
+              new Phaser.Math.Vector2(bx, by + r * 0.85),
+              new Phaser.Math.Vector2(bx - r * 0.72, by),
+            ], true);
+            gfx.lineStyle(1.2, 0xffd802, 0.92).strokePoints([
+              new Phaser.Math.Vector2(bx, by - (r + 3)),
+              new Phaser.Math.Vector2(bx + (r + 3), by),
+              new Phaser.Math.Vector2(bx, by + (r + 3)),
+              new Phaser.Math.Vector2(bx - (r + 3), by),
+            ], true);
+          } else if (b.kind === 'counter_bolt') {
+            // 玩家弹反后的高能青金反击棱弹
+            gfx.fillStyle(0x38bdf8, 0.42).fillCircle(bx, by, r + 5);
+            gfx.fillStyle(0xfef08a, 1).fillPoints([
+              new Phaser.Math.Vector2(bx, by - r),
+              new Phaser.Math.Vector2(bx + r, by),
+              new Phaser.Math.Vector2(bx, by + r),
+              new Phaser.Math.Vector2(bx - r, by),
+            ], true);
+            gfx.lineStyle(1.8, 0xffffff, 1).strokeCircle(bx, by, r + 1);
+          } else if (b.kind === 'mine') {
+            // 定时十字爆裂雷：倒计时越短闪烁越快，显示十字预警线
+            const rem = b.detonateFrames ?? 20;
+            const fastBlink = rem < 14 ? (rem % 4 < 2) : (rem % 8 < 4);
+            const crossLen = rem < 14 ? 22 : 12;
+            gfx.lineStyle(1, 0xff8a95, fastBlink ? 0.85 : 0.35);
+            gfx.lineBetween(bx - crossLen, by, bx + crossLen, by);
+            gfx.lineBetween(bx, by - crossLen, bx, by + crossLen);
+            gfx.fillStyle(0x0b0f18, 1).fillCircle(bx, by, r);
+            gfx.lineStyle(2, fastBlink ? 0xffd802 : 0xff2a55, 1).strokeCircle(bx, by, r);
+            gfx.fillStyle(fastBlink ? 0xffffff : 0xff2a55, 1).fillCircle(bx, by, 3);
+          } else if (b.kind === 'obsidian_lance') {
+            // 尖锐黑曜红刃棱枪（沿速度方向拉长）
+            const ang = Math.atan2(b.vy, b.vx);
+            const cos = Math.cos(ang);
+            const sin = Math.sin(ang);
+            const tipX = bx + cos * (r * 2.1);
+            const tipY = by + sin * (r * 2.1);
+            const tailX = bx - cos * (r * 1.6);
+            const tailY = by - sin * (r * 1.6);
+            const sideX = -sin * (r * 0.85);
+            const sideY = cos * (r * 0.85);
+            gfx.fillStyle(0x0d121d, 1).fillPoints([
+              new Phaser.Math.Vector2(tipX, tipY),
+              new Phaser.Math.Vector2(bx + sideX, by + sideY),
+              new Phaser.Math.Vector2(tailX, tailY),
+              new Phaser.Math.Vector2(bx - sideX, by - sideY),
+            ], true);
+            gfx.lineStyle(1.6, 0xff3355, 0.96).strokePoints([
+              new Phaser.Math.Vector2(tipX, tipY),
+              new Phaser.Math.Vector2(bx + sideX, by + sideY),
+              new Phaser.Math.Vector2(tailX, tailY),
+              new Phaser.Math.Vector2(bx - sideX, by - sideY),
+            ], true);
+            gfx.fillStyle(0xffe4e6, 0.95).fillCircle(bx + cos * 3, by + sin * 3, 2);
+          } else {
+            // 深邃黑红棱晶弹（crimson_diamond）
+            gfx.fillStyle(0xd93848, 0.26).fillCircle(bx, by, r + 3);
+            gfx.fillStyle(0x140b14, 1).fillPoints([
+              new Phaser.Math.Vector2(bx, by - (r + 1.5)),
+              new Phaser.Math.Vector2(bx + r, by),
+              new Phaser.Math.Vector2(bx, by + (r + 1.5)),
+              new Phaser.Math.Vector2(bx - r, by),
+            ], true);
+            gfx.lineStyle(1.6, 0xff2e55, 0.96).strokePoints([
+              new Phaser.Math.Vector2(bx, by - (r + 1.5)),
+              new Phaser.Math.Vector2(bx + r, by),
+              new Phaser.Math.Vector2(bx, by + (r + 1.5)),
+              new Phaser.Math.Vector2(bx - r, by),
+            ], true);
+            gfx.fillStyle(0xffe4e6, 1).fillPoints([
+              new Phaser.Math.Vector2(bx, by - r * 0.45),
+              new Phaser.Math.Vector2(bx + r * 0.38, by),
+              new Phaser.Math.Vector2(bx, by + r * 0.45),
+              new Phaser.Math.Vector2(bx - r * 0.38, by),
+            ], true);
+          }
+        }
+
+        // 5. 阶段切换掉落的加血与加护盾补给道具
+        const liveDropIds = new Set(boss.drops.map((d) => d.id));
+        for (const [id, vis] of this.prtsBossDropVisuals.entries()) {
+          if (!liveDropIds.has(id)) {
+            vis.sprite.destroy();
+            vis.glow.destroy();
+            vis.tag.destroy();
+            this.prtsBossDropVisuals.delete(id);
+          }
+        }
+        for (const drop of boss.drops) {
+          let vis = this.prtsBossDropVisuals.get(drop.id);
+          if (!vis) {
+            const isSanity = drop.kind === 'sanity';
+            const glow = this.add.image(drop.x, drop.y, TEX.glowOrb)
+              .setTint(isSanity ? THEME.orange : THEME.shieldCyan)
+              .setDisplaySize(44, 44)
+              .setBlendMode(Phaser.BlendModes.ADD)
+              .setAlpha(0.55)
+              .setDepth(19);
+            const sprite = this.add.image(drop.x, drop.y, isSanity ? ITEM_SANITY_KEY : ITEM_DEVICE_KEY)
+              .setDisplaySize(22, 22)
+              .setDepth(20);
+            const tag = this.add.text(drop.x, drop.y - 18, isSanity ? '+HP' : '+SHIELD', {
+              fontFamily: 'Bender, sans-serif',
+              fontSize: '8px',
+              fontStyle: 'bold',
+              color: isSanity ? '#fed7aa' : '#bae6fd',
+              backgroundColor: '#0b1016cc',
+              padding: { x: 3, y: 1 },
+            }).setOrigin(0.5).setDepth(20);
+            vis = { sprite, glow, tag };
+            this.prtsBossDropVisuals.set(drop.id, vis);
+          }
+          const bob = reducedMotion ? 0 : Math.sin(t * 6 + drop.x * 0.05) * 2.5;
+          const dx = Math.round(drop.x);
+          const dy = Math.round(drop.y + bob);
+          vis.sprite.setPosition(dx, dy);
+          vis.glow.setPosition(dx, dy).setAlpha(0.45 + Math.abs(Math.sin(t * 5)) * 0.25);
+          vis.tag.setPosition(dx, dy - 18);
+        }
+
+        // 6. 东方弹幕风格中心单点判定点显形（清晰标识 M3 真正受击的 2.5px 核心点）
+        if (isCombatActive && this.body) {
+          const corePt = getPlayerBossCorePoint({
+            x: this.body.x,
+            y: this.body.y,
+            width: this.body.width,
+            height: this.body.height,
+          });
+          const cx = Math.round(corePt.x);
+          const cy = Math.round(corePt.y);
+          const dashInvuln = isDashInvulnerable(this.movement, run.metThorns);
+          const ringColor = dashInvuln ? 0xffd802 : 0xa3e635;
+          const ringRadius = reducedMotion ? 5 : 5.2 + Math.sin(t * 10) * 0.7;
+          gfx.lineStyle(1.4, ringColor, dashInvuln ? 0.95 : 0.85).strokeCircle(cx, cy, ringRadius);
+          gfx.fillStyle(0x070a10, 0.95).fillCircle(cx, cy, 3.2);
+          gfx.fillStyle(dashInvuln ? 0xfef08a : 0xffffff, 1).fillCircle(cx, cy, 2.2);
         }
       }
 
@@ -1564,6 +1972,22 @@ export function createM3Scene(
         const movedEnough = Math.abs(playerNorm.x - this.lastEmittedNormX) >= 0.03
           || Math.abs(playerNorm.y - this.lastEmittedNormY) >= 0.05;
         const chaseTenths = chaseMode && this.chaseState ? Math.ceil(this.chaseState.timeLeftMs / 100) : -1;
+        const prtsBossSnap: M3PrtsBossSnapshot | undefined = this.prtsBoss
+          && (this.prtsBoss.mode === 'awakening'
+            || this.prtsBoss.mode === 'fighting'
+            || this.prtsBoss.mode === 'phase_shift'
+            || this.prtsBoss.mode === 'shattering')
+          ? {
+            active: true,
+            hp: this.prtsBoss.hp,
+            maxHp: this.prtsBoss.maxHp,
+            phase: this.prtsBoss.phase,
+            mode: this.prtsBoss.mode,
+          }
+          : undefined;
+        const bossKey = prtsBossSnap
+          ? `${prtsBossSnap.mode}:${prtsBossSnap.phase}:${prtsBossSnap.hp}`
+          : '';
         if (
           !force
           && !movedEnough
@@ -1574,6 +1998,8 @@ export function createM3Scene(
           && this.nearClosure === this.lastEmittedNearClosure
           && this.nearVine === this.lastEmittedNearVine
           && prtsScareAt === this.lastEmittedScareAt
+          && bossKey === this.lastEmittedBossKey
+          && prtsBossRewardModalAt === this.lastEmittedBossRewardAt
           && quickRespawnAt === this.lastEmittedQuickRespawnAt
           && lastAbilityUnlock?.at === this.lastEmittedAbilityUnlockAt
           && unlockedCheckpointRooms.size === this.lastEmittedUnlockedCpCount
@@ -1586,6 +2012,8 @@ export function createM3Scene(
         this.lastEmittedNearClosure = this.nearClosure;
         this.lastEmittedNearVine = this.nearVine;
         this.lastEmittedScareAt = prtsScareAt;
+        this.lastEmittedBossKey = bossKey;
+        this.lastEmittedBossRewardAt = prtsBossRewardModalAt;
         this.lastEmittedQuickRespawnAt = quickRespawnAt;
         this.lastEmittedAbilityUnlockAt = lastAbilityUnlock?.at;
         this.lastEmittedUnlockedCpCount = unlockedCheckpointRooms.size;
@@ -1600,6 +2028,8 @@ export function createM3Scene(
           nearClosure: this.nearClosure,
           nearVine: this.nearVine,
           prtsScareAt,
+          ...(prtsBossSnap ? { prtsBoss: prtsBossSnap } : {}),
+          prtsBossRewardModalAt,
           quickRespawnAt,
           abilityUnlock: lastAbilityUnlock,
           unlockedCheckpointRooms: [...unlockedCheckpointRooms],
@@ -1625,6 +2055,7 @@ export function createM3Scene(
 
       private triggerQuickRespawn() {
         if (this.quickRespawnTimerMs > 0 || this.transitioning) return;
+        audio.setBgmOverride(null, 380);
         audio.playSfx('recall');
         input.clear();
         run = {
@@ -1738,7 +2169,9 @@ export function createM3Scene(
         sourceX: number,
         opts?: Readonly<{ knockbackVx?: number; suppressHurtQuip?: boolean }>,
       ) {
-        if (this.invulnTimerMs > 0 || run.status !== 'playing') return;
+        if (this.invulnTimerMs > 0 || run.status !== 'playing' || isDashInvulnerable(this.movement, run.metThorns)) {
+          return;
+        }
         const result = applyDamage(run, 1);
         run = result.run;
         const px = this.body.x + this.body.width / 2;
@@ -1836,6 +2269,9 @@ export function createM3Scene(
           down: sampledInput.down,
           grounded: groundedBefore,
           facing: this.movement.facing,
+          cooldownFrames: run.hasClawHaste
+            ? COMBAT_RULES.fastSlashCooldownFrames
+            : COMBAT_RULES.slashCooldownFrames,
         });
         this.combat = combatStep.state;
         if (combatStep.justStarted) {
@@ -2120,16 +2556,41 @@ export function createM3Scene(
           this.nearClosure = false;
         }
 
-        // PRTS 核心微恐隐藏彩蛋（无奖励，触发普瑞赛斯惊吓）
-        if (level.prtsCore && !run.discoveredPrtsCore) {
+        // PRTS 核心高难隐藏 Boss 战触发（首次靠近同步保留普瑞赛斯惊吓，并立刻拉起乱序 BGM 与防火墙）
+        if (level.prtsCore && this.prtsBoss && this.prtsBoss.mode === 'dormant') {
           const distToCore = Math.hypot(centerX - (level.prtsCore.x + 8), centerY - level.prtsCore.y);
-          if (distToCore < 74) {
-            run = markPrtsCoreDiscovered(run);
-            prtsScareAt = Date.now();
-            audio.playSfx('priestessScare');
-            this.visuals.triggerPrtsCoreScareFx();
-            this.triggerNarrative('prts_core_scare');
+          if (distToCore < 138) {
+            if (!run.discoveredPrtsCore) {
+              run = markPrtsCoreDiscovered(run);
+              prtsScareAt = Date.now();
+              audio.playSfx('priestessScare');
+              this.visuals.triggerPrtsCoreScareFx();
+            }
+            this.prtsBoss = awakenPrtsBoss(this.prtsBoss);
+            audio.setBgmOverride('boss_luanxu', 360);
+            audio.playSfx('bossAwaken');
+            this.triggerNarrative('prts_boss_start');
+            this.cameras.main.setBounds(0, 0, RULES.width, level.height);
+            if (!reducedMotion) {
+              this.cameras.main.shake(240, 0.009);
+            }
             this.emitSnapshot(true);
+          }
+        }
+
+        // Boss 战防火墙限制：战斗期间封锁东侧通道，保证所有弹幕与激光都在当前屏内可读
+        if (
+          this.prtsBoss
+          && (this.prtsBoss.mode === 'awakening'
+            || this.prtsBoss.mode === 'fighting'
+            || this.prtsBoss.mode === 'phase_shift'
+            || this.prtsBoss.mode === 'shattering')
+        ) {
+          const maxPlayerX = this.prtsBoss.arena.firewallX - this.body.width - 2;
+          if (this.body.x > maxPlayerX) {
+            this.player.setPosition(maxPlayerX, this.body.y);
+            this.body.position.set(maxPlayerX, this.body.y);
+            if (this.body.velocity.x > 0) this.body.setVelocityX(0);
           }
         }
 
@@ -2141,7 +2602,11 @@ export function createM3Scene(
             width: level.fakeGoal.width + 36,
             height: level.fakeGoal.height + 38,
           };
-          const slashBox = getSlashHitbox(rect, this.combat);
+          const slashBox = getSlashHitbox(
+            rect,
+            this.combat,
+            run.hasClawReach ? COMBAT_RULES.extendedRangeMultiplier : 1,
+          );
           const touchedFake = overlaps(rect, fakeZone) || Boolean(slashBox && overlaps(slashBox, fakeZone));
           if (this.fakeDoctorTrap.state === 'armed' && touchedFake) {
             const trig = triggerFakeDoctorTrap(this.fakeDoctorTrap, centerX);
@@ -2226,6 +2691,10 @@ export function createM3Scene(
         let didPogoThisStep = false;
         let pogoVyThisStep = 0;
 
+        const combatMods = {
+          damageBonus: run.hasClawAmp ? 1 : 0,
+          rangeMultiplier: run.hasClawReach ? COMBAT_RULES.extendedRangeMultiplier : 1,
+        };
         if (this.enemies.length > 0) {
           const prevFuses = this.enemies.map((e) => e.fuseFrames);
           const prevBlasts = this.enemies.map((e) => e.blastFrames);
@@ -2239,7 +2708,7 @@ export function createM3Scene(
               audio.playSfx('bombExplode');
             }
           });
-          const slashRes = resolveSlashOnEnemies(this.combat, rect, this.enemies);
+          const slashRes = resolveSlashOnEnemies(this.combat, rect, this.enemies, combatMods);
           this.combat = slashRes.state;
           this.enemies = slashRes.enemies;
           if (slashRes.hitCount > 0) {
@@ -2263,7 +2732,7 @@ export function createM3Scene(
           }
           this.orbs = stepProjectiles(this.orbs, dtSec, level.width, level.height);
 
-          const droneSlash = resolveSlashOnDronesAndOrbs(this.combat, rect, this.drones, this.orbs);
+          const droneSlash = resolveSlashOnDronesAndOrbs(this.combat, rect, this.drones, this.orbs, combatMods);
           this.combat = droneSlash.state;
           this.drones = droneSlash.drones;
           this.orbs = droneSlash.orbs;
@@ -2291,7 +2760,7 @@ export function createM3Scene(
         }
 
         if (this.mimics.length > 0) {
-          const mimicSlash = resolveSlashOnMimics(this.combat, rect, this.mimics);
+          const mimicSlash = resolveSlashOnMimics(this.combat, rect, this.mimics, combatMods);
           this.combat = mimicSlash.state;
           this.mimics = mimicSlash.mimics;
           if (mimicSlash.hitCount > 0) {
@@ -2348,6 +2817,98 @@ export function createM3Scene(
           }
         }
 
+        if (this.prtsBoss && this.prtsBoss.mode !== 'dormant' && this.prtsBoss.mode !== 'defeated') {
+          const prevBossMode = this.prtsBoss.mode;
+          if (this.prtsBossShotSfxCooldownMs > 0) {
+            this.prtsBossShotSfxCooldownMs = Math.max(0, this.prtsBossShotSfxCooldownMs - RULES.stepMs);
+          }
+          const bossSlash = resolveSlashOnPrtsBoss(this.combat, rect, this.prtsBoss, combatMods);
+          this.combat = bossSlash.state;
+          this.prtsBoss = bossSlash.boss;
+          if (bossSlash.deflectedCount > 0) {
+            audio.playSfx('deflect');
+            this.visuals.spawnHitFx(centerX + this.movement.facing * 18, centerY - 6, true);
+          }
+          if (bossSlash.hitBoss) {
+            audio.playSfx('enemyHit');
+            this.visuals.spawnHitFx(this.prtsBoss.x, this.prtsBoss.y, false);
+            if (!reducedMotion) this.cameras.main.shake(70, 0.004);
+          }
+          if (bossSlash.pogoTriggered) {
+            didPogoThisStep = true;
+            pogoVyThisStep = bossSlash.pogoVy;
+          }
+          if (bossSlash.enteredPhase) {
+            audio.playSfx('bossPhase');
+            if (!reducedMotion) {
+              this.cameras.main.flash(220, 217, 56, 72, true);
+              this.cameras.main.shake(220, 0.009);
+            }
+            this.triggerNarrative(bossSlash.enteredPhase === 2 ? 'prts_boss_phase2' : 'prts_boss_phase3');
+          }
+
+          const bossStep = stepPrtsBoss(
+            this.prtsBoss,
+            rect,
+            dtSec,
+            didPogoThisStep || isDashInvulnerable(this.movement, run.metThorns),
+          );
+          this.prtsBoss = bossStep.boss;
+
+          if (bossStep.events.counterHitBoss) {
+            audio.playSfx('enemyHit');
+            this.visuals.spawnHitFx(this.prtsBoss.x, this.prtsBoss.y, true);
+            if (!reducedMotion) this.cameras.main.shake(100, 0.006);
+          }
+          if (bossStep.events.justEnteredPhase) {
+            audio.playSfx('bossPhase');
+            if (!reducedMotion) {
+              this.cameras.main.flash(220, 217, 56, 72, true);
+              this.cameras.main.shake(220, 0.009);
+            }
+            this.triggerNarrative(bossStep.events.justEnteredPhase === 2 ? 'prts_boss_phase2' : 'prts_boss_phase3');
+          }
+          if (prevBossMode !== 'shattering' && this.prtsBoss.mode === 'shattering') {
+            audio.playSfx('bossDefeat');
+            audio.setBgmOverride(null, 950);
+            if (!reducedMotion) {
+              this.cameras.main.flash(320, 255, 240, 245, true);
+              this.cameras.main.shake(380, 0.012);
+            }
+            this.visuals.spawnHitFx(this.prtsBoss.x, this.prtsBoss.y, false);
+          }
+          if (bossStep.events.firedShot && this.prtsBossShotSfxCooldownMs <= 0) {
+            audio.playSfx('bossShot');
+            this.prtsBossShotSfxCooldownMs = 95;
+          }
+          if (bossStep.events.laserWarned) audio.playSfx('bossLaserWarn');
+          if (bossStep.events.laserFired) {
+            audio.playSfx('bossLaserFire');
+            if (!reducedMotion) this.cameras.main.shake(110, 0.006);
+          }
+          if (bossStep.events.mineExploded) audio.playSfx('bombExplode');
+          if (bossStep.events.collectedDropKinds.length > 0) {
+            for (const kind of bossStep.events.collectedDropKinds) {
+              if (kind === 'sanity') run = healOrShield(run).run;
+              else run = grantShield(run);
+            }
+            audio.playSfx('pickup');
+            this.visuals.spawnHitFx(centerX, centerY, true);
+            this.emitSnapshot(true);
+          }
+          if (bossStep.events.justDefeated) {
+            run = markPrtsBossDefeated(run);
+            this.cameras.main.setBounds(0, 0, level.width, level.height);
+            this.triggerNarrative('prts_boss_defeat');
+            prtsBossRewardModalAt = Date.now();
+            this.emitSnapshot(true);
+          }
+          if (bossStep.events.damageSourceX !== null && !didPogoThisStep) {
+            this.handleDamage(bossStep.events.damageSourceX);
+            if (run.status !== 'playing') return;
+          }
+        }
+
         if (didPogoThisStep) {
           audio.playSfx('pogoBounce');
           this.movement.airJumpUsed = false;
@@ -2391,14 +2952,16 @@ export function createM3Scene(
             this.handleDamage(hitDrone.x + hitDrone.width / 2);
             if (run.status !== 'playing') return;
           }
-          const hitOrbIdx = this.orbs.findIndex(
-            (orb) => orb.owner === 'enemy' && overlaps(rect, {
-              x: orb.x - orb.radius,
-              y: orb.y - orb.radius,
-              width: orb.radius * 2,
-              height: orb.radius * 2,
-            }),
-          );
+          const hitOrbIdx = isDashInvulnerable(this.movement, run.metThorns)
+            ? -1
+            : this.orbs.findIndex(
+              (orb) => orb.owner === 'enemy' && overlaps(rect, {
+                x: orb.x - orb.radius,
+                y: orb.y - orb.radius,
+                width: orb.radius * 2,
+                height: orb.radius * 2,
+              }),
+            );
           if (hitOrbIdx >= 0) {
             const orbX = this.orbs[hitOrbIdx].x;
             this.orbs = this.orbs.filter((_, idx) => idx !== hitOrbIdx);
@@ -2510,8 +3073,10 @@ export function createM3Scene(
             : createRun(TOTAL_ORIGINITE_COUNT);
           storyFeed = createStoryFeed();
           prtsScareAt = undefined;
+          prtsBossRewardModalAt = undefined;
           quickRespawnAt = undefined;
           lastAbilityUnlock = undefined;
+          audio.setBgmOverride(null, 300);
           collectedSanity.clear();
           collectedShield.clear();
           activatedCheckpoints.clear();
@@ -2563,6 +3128,7 @@ export function createM3Scene(
         this.visuals.updatePlayer(this.body.x, this.body.y, this.animState.anim, this.animState.facing, {
           invuln: this.invulnTimerMs > 0,
           dashing: this.movement.dashTimer > 0,
+          dashInvuln: isDashInvulnerable(this.movement, run.metThorns),
           climbing: this.movement.climbing,
           shield: run.shield,
           timeMs: elapsedMs,

@@ -15,7 +15,10 @@ vi.mock('../m3/createM3Scene', () => ({ createM3Scene: vi.fn() }));
 const snap = (
   run = createRun(),
   activeStory?: StoryLine,
-  extra?: Partial<Pick<M3SceneSnapshot, 'dashReady' | 'windActive' | 'nearClosure' | 'nearVine' | 'prtsScareAt' | 'abilityUnlock'>>,
+  extra?: Partial<Pick<
+    M3SceneSnapshot,
+    'dashReady' | 'windActive' | 'nearClosure' | 'nearVine' | 'prtsScareAt' | 'prtsBoss' | 'prtsBossRewardModalAt' | 'abilityUnlock'
+  >>,
 ): M3SceneSnapshot => ({ run, activeStory, ...extra });
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
@@ -195,6 +198,30 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   )));
   expect(container.querySelector('.m3-priestess-scare')).not.toBeNull();
   expect(container.querySelector('.m3-comms--priestess')).not.toBeNull();
+
+  // PRTS 隐藏核心高难 Boss 血条与击败后的「无奖励」弹窗
+  await act(async () => report(snap(
+    { ...currentRun, currentRoomId: 'prts_core', discoveredPrtsCore: true },
+    undefined,
+    { prtsBoss: { active: true, hp: 24, maxHp: 36, phase: 2, mode: 'fighting' } },
+  )));
+  const bossHud = container.querySelector('.m3-boss-hud')!;
+  expect(bossHud).not.toBeNull();
+  expect(bossHud.textContent).toContain('PRTS // 底层核心');
+  expect(bossHud.textContent).toContain('24/36');
+
+  await act(async () => report(snap(
+    { ...currentRun, currentRoomId: 'prts_core', discoveredPrtsCore: true, defeatedPrtsBoss: true },
+    undefined,
+    { prtsBossRewardModalAt: 54321 },
+  )));
+  const rewardModal = container.querySelector('.m3-boss-reward-modal')!;
+  expect(rewardModal).not.toBeNull();
+  expect(rewardModal.textContent).toContain('恭喜打败了PRTS，但是没有奖励');
+  expect(scene.setPaused).toHaveBeenLastCalledWith(true, 'map');
+  await act(async () => rewardModal.querySelector<HTMLButtonElement>('button')!.click());
+  expect(container.querySelector('.m3-boss-reward-modal')).toBeNull();
+  expect(scene.setPaused).toHaveBeenLastCalledWith(false);
 
   const geared = unlockClosureGear(unlockDoubleJump(createRun()));
   await act(async () => report(snap(

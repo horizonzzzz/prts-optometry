@@ -10,9 +10,17 @@ export type CombatState = {
   hitIds: readonly string[];
 };
 
+export type CombatModifiers = Readonly<{
+  damageBonus?: number;
+  rangeMultiplier?: number;
+  cooldownFrames?: number;
+}>;
+
 export type CombatConstants = Readonly<{
   slashActiveFrames: number;
   slashCooldownFrames: number;
+  fastSlashCooldownFrames: number;
+  extendedRangeMultiplier: number;
   horizWidth: number;
   horizHeight: number;
   downWidth: number;
@@ -43,6 +51,8 @@ export type CombatConstants = Readonly<{
 export const COMBAT_RULES: CombatConstants = Object.freeze({
   slashActiveFrames: 9,
   slashCooldownFrames: 16,
+  fastSlashCooldownFrames: 8,
+  extendedRangeMultiplier: 1.45,
   horizWidth: 30,
   horizHeight: 20,
   downWidth: 26,
@@ -76,16 +86,18 @@ export function createCombatState(): CombatState {
 
 export function stepCombat(
   prev: CombatState,
-  params: { attackPressed: boolean; down: boolean; grounded: boolean; facing: 1 | -1 },
+  params: { attackPressed: boolean; down: boolean; grounded: boolean; facing: 1 | -1; cooldownFrames?: number },
 ): { state: CombatState; justStarted: boolean; dir: SlashDirection | null } {
   if (prev.activeFrames === 0 && prev.cooldownFrames === 0 && params.attackPressed) {
     const dir: SlashDirection = !params.grounded && params.down
       ? 'down'
       : params.facing === 1 ? 'right' : 'left';
+    const cooldownFrames = params.cooldownFrames ?? COMBAT_RULES.slashCooldownFrames;
+    const activeFrames = Math.min(COMBAT_RULES.slashActiveFrames, cooldownFrames);
     return {
       state: {
-        activeFrames: COMBAT_RULES.slashActiveFrames,
-        cooldownFrames: COMBAT_RULES.slashCooldownFrames,
+        activeFrames,
+        cooldownFrames,
         dir,
         hitIds: [],
       },
@@ -108,29 +120,35 @@ export function stepCombat(
   };
 }
 
-export function getSlashHitbox(playerRect: Rect, state: CombatState): Rect | null {
+export function getSlashHitbox(playerRect: Rect, state: CombatState, rangeMultiplier = 1): Rect | null {
   if (state.activeFrames <= 0) return null;
+  const scale = Math.max(1, rangeMultiplier);
+  const horizWidth = Math.round(COMBAT_RULES.horizWidth * scale);
+  const horizHeight = Math.round(COMBAT_RULES.horizHeight * scale);
+  const downWidth = Math.round(COMBAT_RULES.downWidth * scale);
+  const downHeight = Math.round(COMBAT_RULES.downHeight * scale);
+  const horizOffsetY = Math.round((playerRect.height - horizHeight) / 2);
   if (state.dir === 'right') {
     return {
       x: playerRect.x + playerRect.width - 2,
-      y: playerRect.y + 3,
-      width: COMBAT_RULES.horizWidth,
-      height: COMBAT_RULES.horizHeight,
+      y: playerRect.y + horizOffsetY,
+      width: horizWidth,
+      height: horizHeight,
     };
   }
   if (state.dir === 'left') {
     return {
-      x: playerRect.x - COMBAT_RULES.horizWidth + 2,
-      y: playerRect.y + 3,
-      width: COMBAT_RULES.horizWidth,
-      height: COMBAT_RULES.horizHeight,
+      x: playerRect.x - horizWidth + 2,
+      y: playerRect.y + horizOffsetY,
+      width: horizWidth,
+      height: horizHeight,
     };
   }
   return {
-    x: playerRect.x + (playerRect.width - COMBAT_RULES.downWidth) / 2,
+    x: playerRect.x + (playerRect.width - downWidth) / 2,
     y: playerRect.y + playerRect.height - 2,
-    width: COMBAT_RULES.downWidth,
-    height: COMBAT_RULES.downHeight,
+    width: downWidth,
+    height: downHeight,
   };
 }
 
@@ -335,6 +353,7 @@ export function resolveSlashOnEnemies(
   state: CombatState,
   playerRect: Rect,
   enemies: readonly PatrolEnemy[],
+  mods?: CombatModifiers,
 ): {
   state: CombatState;
   enemies: PatrolEnemy[];
@@ -343,7 +362,8 @@ export function resolveSlashOnEnemies(
   pogoTriggered: boolean;
   pogoVy: number;
 } {
-  const hitbox = getSlashHitbox(playerRect, state);
+  const hitbox = getSlashHitbox(playerRect, state, mods?.rangeMultiplier);
+  const slashDamage = 1 + (mods?.damageBonus ?? 0);
   if (!hitbox) {
     return {
       state,
@@ -370,7 +390,7 @@ export function resolveSlashOnEnemies(
 
     if (enemy.kind === 'bomb_slug') {
       const wasPrimed = enemy.fuseFrames > 0;
-      const nextHp = enemy.hp - 1;
+      const nextHp = enemy.hp - slashDamage;
       const x = clamp(enemy.x, enemy.minX, enemy.maxX);
       if (nextHp <= 0 && wasPrimed) {
         defeatedCount += 1;
@@ -411,7 +431,7 @@ export function resolveSlashOnEnemies(
       };
     }
 
-    const hp = enemy.hp - 1;
+    const hp = enemy.hp - slashDamage;
     const defeated = hp <= 0;
     if (defeated) defeatedCount += 1;
 
@@ -685,6 +705,7 @@ export function resolveSlashOnDronesAndOrbs(
   playerRect: Rect,
   drones: readonly ClosureDrone[],
   orbs: readonly EnergyProjectile[],
+  mods?: CombatModifiers,
 ): {
   state: CombatState;
   drones: ClosureDrone[];
@@ -695,7 +716,8 @@ export function resolveSlashOnDronesAndOrbs(
   pogoTriggered: boolean;
   pogoVy: number;
 } {
-  const hitbox = getSlashHitbox(playerRect, state);
+  const hitbox = getSlashHitbox(playerRect, state, mods?.rangeMultiplier);
+  const slashDamage = 1 + (mods?.damageBonus ?? 0);
   if (!hitbox) {
     return {
       state,
@@ -722,7 +744,7 @@ export function resolveSlashOnDronesAndOrbs(
 
     hitDroneCount += 1;
     newHitIds.push(drone.id);
-    const hp = drone.hp - 1;
+    const hp = drone.hp - slashDamage;
     const defeated = hp <= 0;
     if (defeated) defeatedDroneCount += 1;
 

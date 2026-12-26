@@ -31,8 +31,12 @@ export type Run = Readonly<{
   purchasedShopItems: readonly ShopItemId[];
   hasRadar: boolean;
   hasWindBoots: boolean;
+  hasClawAmp: boolean;
+  hasClawReach: boolean;
+  hasClawHaste: boolean;
   collectedLmdIds: readonly string[];
   discoveredPrtsCore: boolean;
+  defeatedPrtsBoss: boolean;
 }>;
 
 export function createRun(totalOriginite = 8): Run {
@@ -63,8 +67,12 @@ export function createRun(totalOriginite = 8): Run {
     purchasedShopItems: [],
     hasRadar: false,
     hasWindBoots: false,
+    hasClawAmp: false,
+    hasClawReach: false,
+    hasClawHaste: false,
     collectedLmdIds: [],
     discoveredPrtsCore: false,
+    defeatedPrtsBoss: false,
   };
 }
 
@@ -195,6 +203,11 @@ export function collectLmdById(run: Run, key: string, amount: number = RULES.lmd
 export function markPrtsCoreDiscovered(run: Run): Run {
   if (run.discoveredPrtsCore) return run;
   return { ...run, discoveredPrtsCore: true };
+}
+
+export function markPrtsBossDefeated(run: Run): Run {
+  if (run.defeatedPrtsBoss) return run;
+  return { ...run, defeatedPrtsBoss: true, discoveredPrtsCore: true };
 }
 
 export function activateCheckpoint(run: Run, index: number): Run {

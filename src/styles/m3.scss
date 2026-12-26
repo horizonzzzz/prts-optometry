@@ -1045,6 +1045,135 @@
   .m3-ability-banner__effect { font-size: 11px; }
 }
 
+.m3-boss-hud {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 4;
+  transform: translateX(-50%);
+  width: min(370px, calc(100% - 170px));
+  padding: 7px 11px 8px;
+  border: 1px solid #ff4d6d99;
+  border-top: 2px solid #ff3355;
+  border-radius: 3px;
+  background: linear-gradient(135deg, #13070ee8, #090d14eb);
+  box-shadow: 0 10px 26px #00000099, 0 0 18px #d9384844;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.m3-boss-hud--p3 {
+  border-color: #ff2a55cc;
+  box-shadow: 0 10px 28px #000000aa, 0 0 24px #ff2a5566;
+}
+
+.m3-boss-hud__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-family: Bender, 'Source Han Sans SC', sans-serif;
+}
+
+.m3-boss-hud__name {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #ffe4e6;
+}
+
+.m3-boss-hud__phase {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #ff8a95;
+}
+
+.m3-boss-hud--p3 .m3-boss-hud__phase {
+  color: #ffd802;
+}
+
+.m3-boss-hud__hp {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fda4af;
+  font-variant-numeric: tabular-nums;
+}
+
+.m3-boss-hud__track {
+  position: relative;
+  height: 7px;
+  border-radius: 2px;
+  background: #1b0c15;
+  border: 1px solid #ff4d6d44;
+  overflow: hidden;
+}
+
+.m3-boss-hud__fill {
+  height: 100%;
+  background: linear-gradient(90deg, #9f1239, #e11d48 55%, #ff6b81);
+  box-shadow: 0 0 10px #ff3355aa;
+  transition: width 110ms ease-out;
+}
+
+.m3-boss-hud--p3 .m3-boss-hud__fill {
+  background: linear-gradient(90deg, #be123c, #ff2a55 60%, #ffe4e6);
+}
+
+.m3-boss-hud__tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: #0b0d13cc;
+}
+
+.m3-boss-hud__tick--1 { left: 44.44%; }
+.m3-boss-hud__tick--2 { left: 77.78%; }
+
+.m3-boss-reward-modal {
+  max-width: 440px;
+  border-color: #ff4d6d99;
+  box-shadow: 0 18px 46px #000000cc, 0 0 32px #d9384844;
+}
+
+.m3-boss-reward-modal__eyebrow {
+  color: #ff8a95;
+}
+
+.m3-boss-reward-modal__hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+}
+
+.m3-boss-reward-modal__hero h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.35;
+  color: #ffffff;
+  text-shadow: 0 0 14px #d9384866;
+}
+
+.m3-boss-reward-modal__portrait {
+  width: 64px;
+  height: 64px;
+  border-radius: 4px;
+  border: 1.5px solid #a3e63599;
+  image-rendering: pixelated;
+  box-shadow: 0 6px 16px #00000080;
+}
+
+.m3-boss-reward-modal__sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
 .m3-rotate { display: none; }
 @media (orientation: portrait) and (pointer: coarse) {
   .m3-rotate {

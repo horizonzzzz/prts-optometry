@@ -24,6 +24,7 @@
 | `assets/m3/portrait-priestess.png` | Pillow 半像素化 | 基于本仓库 `assets/prts-close.jpg` 制作的普瑞赛斯通讯头像 | 2026-12-26 | 96×96，32 色锁色 |
 | `assets/m3/portrait-mon3tr.png` | Pillow 半像素化（源图 PRTS Wiki `立绘_Mon3tr_1.png`） | 基于 PRTS 官方 Mon3tr 精英零立绘胸像裁剪并配深色底与 96 色量化制作的通讯头像 | 2026-12-26 | 96×96，96 色锁色，非商用二创 |
 | `assets/m3/priestess-stare.png` | Pillow 半像素化 + 色差扫描线 | 基于本仓库 `assets/prts-close.jpg` 制作的 PRTS 核心隐藏房微恐凝视彩蛋图 | 2026-12-26 | 480×270，40 色锁色 |
+| `assets/m3/prts-boss-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) + Pillow 半像素化 | 参考 PRTS Wiki `头像_敌人_PRTS，“源代码”.png`、`EP15_meta_observe.png` 与 `Sptheme_ep15_ak.png` 建模的 3D 黑曜石菱形核心 Boss（待机旋转 / 施法展开 / 乱序过载 / 受击与碎裂 4 组动作） | 2026-12-26 | 96×96×24 帧（6 列 × 4 行 = 576×384），48 色锁色，1px 描边 |
 
 ## 网上素材（官方 PRTS Wiki 同人非商用引用）
 

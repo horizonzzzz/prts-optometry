@@ -15,6 +15,7 @@ export type StoryTriggerKey =
   | 'sunlit_deck' | 'fake_doctor' | 'originite_pickup' | 'sanity_pickup'
   | 'greenhouse_enter' | 'training_enter' | 'pipeway_enter' | 'command_enter'
   | 'prts_core_enter' | 'prts_core_scare'
+  | 'prts_boss_start' | 'prts_boss_phase2' | 'prts_boss_phase3' | 'prts_boss_defeat'
   | 'drop_floor_prank' | 'killer_prop_prank' | 'popup_spike_prank' | 'flying_spike_prank'
   | 'bomb_slug_prank' | 'drone_deflect_prank'
   | 'mimic_crate_wake' | 'runaway_sanity_flee' | 'runaway_sanity_catch'
@@ -80,8 +81,8 @@ export const ABILITY_UNLOCKS: Readonly<Record<AbilityUnlockId, AbilityUnlockDef>
     code: 'MODULE ONLINE // 03',
     badge: '秘技领悟',
     title: '至高之术',
-    effect: '生命上限 +1 · 护盾 +1 · 工程冲刺冷却大幅缩短',
-    keys: ['冲刺冷却提速', '被动常驻生效'],
+    effect: '生命上限 +1 · 护盾 +1 · 冲刺冷却缩短且冲刺期间无敌',
+    keys: ['冲刺冷却提速', '冲刺期间无敌'],
     accent: 'gold',
     speaker: 'thorns',
   },
@@ -98,7 +99,7 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
     line('elysium-rescue-1', 'elysium', '谢了！信号推进模块借你，空中能再蹬一脚！', 2600),
   ],
   thorns_cameo: [
-    line('thorns-cameo-1', 'thorns', '极境挂那像断网的塔。至高之术借你，稳住别停步。', 2800),
+    line('thorns-cameo-1', 'thorns', '极境挂那像断网的塔。至高之术借你，冲刺时能穿过一切。', 2800),
   ],
   closure_near: [
     line('closure-near-1', 'closure', '哟，凯尔希家的小猫来进货啦？', 2300),
@@ -143,6 +144,22 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
   prts_core_scare: [
     line('prts-core-scare-1', 'priestess', '……小东西，别乱碰我的终端。', 2600),
     line('prts-core-scare-2', 'kaltsit', 'M3！立刻撤离底层核心区！', 2400),
+  ],
+  prts_boss_start: [
+    line('prts-boss-start-1', 'prts', '底层防卫协议启动。清除未授权接入单元。', 2500),
+    line('prts-boss-start-2', 'mon3tr', '那个黑菱形活过来了？！来吧，别以为我怕你！', 2500),
+  ],
+  prts_boss_phase2: [
+    line('prts-boss-p2-1', 'prts', '逻辑重构完成。展开高密度源石弹幕阵列。', 2400),
+    line('prts-boss-p2-2', 'mon3tr', '好密……挑青白色的光球劈回去砸它！', 2400),
+  ],
+  prts_boss_phase3: [
+    line('prts-boss-p3-1', 'priestess', '……乱序覆写。你逃不出这片深渊。', 2500),
+    line('prts-boss-p3-2', 'mon3tr', '少吓唬猫了！看我一爪子把你拍静音！', 2400),
+  ],
+  prts_boss_defeat: [
+    line('prts-boss-defeat-1', 'prts', '……连接中断。核心阵列进入休眠。', 2400),
+    line('prts-boss-defeat-2', 'mon3tr', '呼……赢了！等等，宝箱和龙门币呢？！', 2500),
   ],
   sunlit_deck: [
     line('sunlit-deck-1', 'prts', '已出舱，阳光良好，高空逆风预警。', 2400),

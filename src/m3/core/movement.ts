@@ -14,6 +14,11 @@ export function createMovement(): Movement {
   };
 }
 
+/** 领悟棘刺「至高之术」后，工程冲刺持续期间进入无敌穿梭状态。 */
+export function isDashInvulnerable(movement: Movement, metThorns: boolean): boolean {
+  return metThorns && movement.dashTimer > 0;
+}
+
 export type MovementOptions = Readonly<{
   hasDash?: boolean;
   windVx?: number;
@@ -100,8 +105,9 @@ export function decideMovement(
     vy = Math.min(vy, -RULES.jump * 60);
     state.hold += 1;
   }
-  if ((!input.jump || input.released) && vy < 0 && !state.cut) {
-    vy = Math.max(vy, -(RULES.jump - RULES.cut) * 60);
+  // 松开跳跃键时按比例截断上升速度，实现随按键时长平滑变化的动态跳跃高度（不误截断气流与按住状态的二段跳）
+  if (!input.jump && !options?.inUpdraft && vy < 0 && !state.cut) {
+    vy = vy * RULES.jumpCutMultiplier;
     state.cut = true;
   }
   if (options?.inUpdraft && !input.down) {

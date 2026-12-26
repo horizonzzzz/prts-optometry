@@ -60,6 +60,7 @@ export default function M3RescuePage() {
   const input = useRef(createInput());
   const scene = useRef<M3Scene | null>(null);
   const lastScareAt = useRef<number | undefined>(undefined);
+  const lastBossRewardAt = useRef<number | undefined>(undefined);
   const lastQuickRespawnAt = useRef<number | undefined>(undefined);
   const lastAbilityUnlockAt = useRef<number | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<M3SceneSnapshot | null>(null);
@@ -67,12 +68,13 @@ export default function M3RescuePage() {
   const [error, setError] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [bossRewardOpen, setBossRewardOpen] = useState(false);
   const [scareActive, setScareActive] = useState(false);
   const [quickRecallActive, setQuickRecallActive] = useState(false);
   const [abilityBanner, setAbilityBanner] = useState<M3AbilityUnlockEvent | null>(null);
   const [muted, setMuted] = useState(false);
   const run = snapshot?.run;
-  const modalOpen = mapExpanded || shopOpen;
+  const modalOpen = mapExpanded || shopOpen || bossRewardOpen;
   const activeStory = run?.status === 'playing' && !modalOpen ? snapshot?.activeStory : undefined;
   const dashReady = Boolean(snapshot?.dashReady);
   const windActive = Boolean(snapshot?.windActive);
@@ -130,6 +132,13 @@ export default function M3RescuePage() {
     });
   }
 
+  function closeBossReward() {
+    setBossRewardOpen(false);
+    input.current.clear();
+    scene.current?.setPaused?.(false);
+    playArea.current?.focus({ preventScroll: true });
+  }
+
   function handleBuyItem(itemId: ShopItemId): ShopPurchaseResult {
     if (scene.current?.buyItem) return scene.current.buyItem(itemId);
     return { run: run!, bought: false };
@@ -143,6 +152,7 @@ export default function M3RescuePage() {
     setError(false);
     setMapExpanded(false);
     setShopOpen(false);
+    setBossRewardOpen(false);
     void createM3Scene(
       host.current!,
       controls,
@@ -181,10 +191,23 @@ export default function M3RescuePage() {
     if (run && run.status !== 'playing') {
       setMapExpanded(false);
       setShopOpen(false);
+      setBossRewardOpen(false);
       scene.current?.setPaused?.(false);
       retry.current?.focus({ preventScroll: true });
     }
   }, [run?.status]);
+
+  // 击败隐藏 PRTS 核心 Boss 后弹出「无奖励」整活通知窗
+  useEffect(() => {
+    const rewardAt = snapshot?.prtsBossRewardModalAt;
+    if (!rewardAt || rewardAt === lastBossRewardAt.current) return;
+    lastBossRewardAt.current = rewardAt;
+    setMapExpanded(false);
+    setShopOpen(false);
+    setBossRewardOpen(true);
+    input.current.clear();
+    scene.current?.setPaused?.(true, 'map');
+  }, [snapshot?.prtsBossRewardModalAt]);
 
   // 普瑞赛斯 PRTS 核心微恐闪现（每次触发持续 1500ms）
   useEffect(() => {
@@ -229,6 +252,7 @@ export default function M3RescuePage() {
   function restart() {
     setMapExpanded(false);
     setShopOpen(false);
+    setBossRewardOpen(false);
     scene.current?.setPaused?.(false);
     input.current.clear();
     scene.current?.retry();
@@ -237,7 +261,9 @@ export default function M3RescuePage() {
   function restartFromStart() {
     setMapExpanded(false);
     setShopOpen(false);
+    setBossRewardOpen(false);
     lastScareAt.current = undefined;
+    lastBossRewardAt.current = undefined;
     lastAbilityUnlockAt.current = undefined;
     setScareActive(false);
     setAbilityBanner(null);
@@ -268,6 +294,11 @@ export default function M3RescuePage() {
           onKeyDown={(event) => {
             scene.current?.unlockAudio?.();
             if (ready && run?.status === 'playing') {
+              if (bossRewardOpen && (event.code === 'Escape' || event.code === 'Enter' || event.code === 'Space')) {
+                event.preventDefault();
+                if (!event.repeat) closeBossReward();
+                return;
+              }
               if ((event.code === 'KeyE' || event.code === 'KeyF') && (nearClosure || shopOpen)) {
                 event.preventDefault();
                 if (!event.repeat) toggleShop();
@@ -384,6 +415,35 @@ export default function M3RescuePage() {
                 <strong>{(snapshot.chaseTimeLeftMs / 1000).toFixed(1)}s · 冲进右侧逃生艇！</strong>
               </div>
             )}
+            {snapshot?.prtsBoss?.active && run?.status === 'playing' && (
+              <div
+                className={`m3-boss-hud m3-boss-hud--p${snapshot.prtsBoss.phase}`}
+                role="status"
+                aria-label={`PRTS 底层核心生命值 ${snapshot.prtsBoss.hp}/${snapshot.prtsBoss.maxHp}`}
+              >
+                <div className="m3-boss-hud__head">
+                  <span className="m3-boss-hud__name">PRTS // 底层核心</span>
+                  <span className="m3-boss-hud__phase">
+                    {snapshot.prtsBoss.phase === 3
+                      ? 'OVERWRITE · 乱序'
+                      : snapshot.prtsBoss.phase === 2
+                        ? 'PHASE 02 · 重构'
+                        : 'PHASE 01 · 防卫'}
+                  </span>
+                  <span className="m3-boss-hud__hp">
+                    {snapshot.prtsBoss.hp}/{snapshot.prtsBoss.maxHp}
+                  </span>
+                </div>
+                <div className="m3-boss-hud__track">
+                  <div
+                    className="m3-boss-hud__fill"
+                    style={{ width: `${Math.max(0, Math.min(100, (snapshot.prtsBoss.hp / snapshot.prtsBoss.maxHp) * 100))}%` }}
+                  />
+                  <i className="m3-boss-hud__tick m3-boss-hud__tick--1" aria-hidden="true" />
+                  <i className="m3-boss-hud__tick m3-boss-hud__tick--2" aria-hidden="true" />
+                </div>
+              </div>
+            )}
             {quickRecallActive && (
               <div className="m3-quick-recall" role="status" aria-live="polite">
                 <img src={portraitKaltsit} alt="" aria-hidden="true" className="m3-quick-recall__portrait" />
@@ -431,10 +491,13 @@ export default function M3RescuePage() {
                 )}
                 {run?.metThorns && (
                   <span className={`m3-chip m3-chip--destreza ${activeAbilityDef?.id === 'destreza' ? 'm3-just-unlocked' : ''}`}>
-                    至高之术 · HP+1/疾冲
+                    至高之术 · HP+1/无敌疾冲
                   </span>
                 )}
                 {run?.hasWindBoots && <span className="m3-chip m3-chip--boots">磁力猫爪靴</span>}
+                {run?.hasClawAmp && <span className="m3-chip m3-chip--boots">晶爪+伤</span>}
+                {run?.hasClawReach && <span className="m3-chip m3-chip--boots">延伸刃</span>}
+                {run?.hasClawHaste && <span className="m3-chip m3-chip--boots">高频攻速</span>}
                 {windActive && <span className="m3-chip m3-chip--wind">WIND // 逆风</span>}
               </div>
             </div>
@@ -549,6 +612,23 @@ export default function M3RescuePage() {
             {shopOpen && run && run.status === 'playing' && (
               <M3ShopModal run={run} onBuy={handleBuyItem} onClose={toggleShop} />
             )}
+            {bossRewardOpen && run && run.status === 'playing' && (
+              <div className="m3-overlay m3-boss-reward-backdrop" role="dialog" aria-modal="true" aria-labelledby="m3-boss-reward-title">
+                <div className="m3-overlay__panel m3-boss-reward-modal">
+                  <span className="m3-eyebrow m3-boss-reward-modal__eyebrow">PRTS // 底层核心已静默</span>
+                  <div className="m3-boss-reward-modal__hero">
+                    <img src={portraitMon3tr} alt="" aria-hidden="true" className="m3-boss-reward-modal__portrait" />
+                    <h2 id="m3-boss-reward-title">恭喜打败了PRTS，但是没有奖励</h2>
+                  </div>
+                  <p className="m3-boss-reward-modal__sub">
+                    战利品清单检索完毕：龙门币 +0 · 至纯源石 +0 · 只有一片深邃的寂静。
+                  </p>
+                  <button type="button" className="m3-action" onClick={closeBossReward}>
+                    好吧，继续行动
+                  </button>
+                </div>
+              </div>
+            )}
             {(!ready || error) && <div className="m3-overlay" role="status"><div className="m3-overlay__panel"><p>{error ? '画面加载失败，请检查浏览器的 WebGL 支持。' : '小猫正在溜出医务室…'}</p></div></div>}
             {ready && run?.status === 'recalled' && <div className="m3-overlay">
               <div className="m3-overlay__panel">
@@ -591,7 +671,9 @@ export default function M3RescuePage() {
                   <span className={`m3-badge ${run.hitFakeGoal ? 'm3-badge--prank' : 'm3-badge--on'}`}>
                     纸板假博士 {run.hitFakeGoal ? '已中计' : '未上当'}
                   </span>
-                  {run.discoveredPrtsCore && (
+                  {run.defeatedPrtsBoss ? (
+                    <span className="m3-badge m3-badge--core">PRTS 核心 // 已击破（无奖励）</span>
+                  ) : run.discoveredPrtsCore && (
                     <span className="m3-badge m3-badge--core">PRTS 核心 // 已被注视</span>
                   )}
                 </div>

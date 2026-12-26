@@ -1,3 +1,4 @@
+import bgmLuanxuUrl from '../../../assets/audio/luanxu.mp3';
 import bgmCommandUrl from '../../../assets/audio/m3/m3-bgm-command.mp3';
 import bgmFacilityUrl from '../../../assets/audio/m3/m3-bgm-facility.mp3';
 import bgmGreenhouseUrl from '../../../assets/audio/m3/m3-bgm-greenhouse.mp3';
@@ -57,11 +58,18 @@ export type M3SfxKind =
   | 'mimicWake'
   | 'mimicFlee'
   | 'mimicCatch'
-  | 'fakeCpRocket';
+  | 'fakeCpRocket'
+  | 'bossAwaken'
+  | 'bossShot'
+  | 'bossLaserWarn'
+  | 'bossLaserFire'
+  | 'bossPhase'
+  | 'bossDefeat';
 
 export type M3AudioController = Readonly<{
   unlock(): void;
   setRoomTheme(theme: RoomTheme): void;
+  setBgmOverride(track: M3BgmTrackId | null, fadeMs?: number): void;
   setMuted(muted: boolean): void;
   setDucked(ducked: boolean, factor?: number): void;
   playSfx(kind: M3SfxKind): void;
@@ -77,6 +85,7 @@ const TRACK_URLS: Readonly<Record<PlayableTrackId, string>> = {
   shop: bgmShopUrl,
   command: bgmCommandUrl,
   sunlit: bgmSunlitUrl,
+  boss_luanxu: bgmLuanxuUrl,
 };
 
 type FadeSlot = {
@@ -99,6 +108,8 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
   let unlocked = false;
   let muted = false;
   let hidden = typeof document !== 'undefined' ? document.hidden : false;
+  let roomTrack: M3BgmTrackId = 'rhodes';
+  let overrideTrack: M3BgmTrackId | null = null;
   let desiredTrack: M3BgmTrackId = 'rhodes';
   let duckLevel = 1;
   let targetDuck = 1;
@@ -498,6 +509,32 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
           playTone(audioCtx, { type: 'sawtooth', f0: 240, f1: 1180, duration: 0.24, gain: 0.085 });
           playNoise(audioCtx, { duration: 0.22, gain: 0.075, filterType: 'bandpass', freq0: 1400, freq1: 420 });
           break;
+        case 'bossAwaken':
+          playTone(audioCtx, { type: 'sawtooth', f0: 74, f1: 148, duration: 0.45, gain: 0.11 });
+          playTone(audioCtx, { type: 'square', f0: 880, f1: 220, duration: 0.18, gain: 0.075, delay: 0.06 });
+          playTone(audioCtx, { type: 'triangle', f0: 330, f1: 660, duration: 0.28, gain: 0.08, delay: 0.18 });
+          break;
+        case 'bossShot':
+          playTone(audioCtx, { type: 'triangle', f0: 680, f1: 260, duration: 0.065, gain: 0.048 });
+          break;
+        case 'bossLaserWarn':
+          playTone(audioCtx, { type: 'sine', f0: 520, f1: 1080, duration: 0.24, gain: 0.06 });
+          break;
+        case 'bossLaserFire':
+          playNoise(audioCtx, { duration: 0.22, gain: 0.11, filterType: 'bandpass', freq0: 1800, freq1: 420 });
+          playTone(audioCtx, { type: 'sawtooth', f0: 290, f1: 96, duration: 0.22, gain: 0.095 });
+          break;
+        case 'bossPhase':
+          playTone(audioCtx, { type: 'sawtooth', f0: 110, f1: 55, duration: 0.36, gain: 0.11 });
+          playTone(audioCtx, { type: 'square', f0: 1240, f1: 310, duration: 0.2, gain: 0.07, delay: 0.05 });
+          playNoise(audioCtx, { duration: 0.2, gain: 0.09, filterType: 'highpass', freq0: 1200 });
+          break;
+        case 'bossDefeat':
+          playNoise(audioCtx, { duration: 0.42, gain: 0.13, filterType: 'lowpass', freq0: 1600, freq1: 180 });
+          [660, 523.25, 392, 261.63, 130.81].forEach((freq, idx) => {
+            playTone(audioCtx, { type: 'triangle', f0: freq, duration: 0.24, gain: 0.085, delay: idx * 0.09 });
+          });
+          break;
       }
     } catch {
       // 音频设备异常时静默忽略
@@ -522,7 +559,8 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
       }
     },
     setRoomTheme(theme: RoomTheme) {
-      const nextTrack = getRoomBgmTrack(theme);
+      roomTrack = getRoomBgmTrack(theme);
+      const nextTrack = overrideTrack ?? roomTrack;
       if (nextTrack === desiredTrack && unlocked) {
         // 同分区切房不断音，仅在意外暂停且未静音时恢复
         if (!muted && !hidden && nextTrack !== 'silence') {
@@ -534,6 +572,20 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
         return;
       }
       transitionBgm(nextTrack);
+    },
+    setBgmOverride(track: M3BgmTrackId | null, fadeMs?: number) {
+      overrideTrack = track;
+      const nextTrack = overrideTrack ?? roomTrack;
+      if (nextTrack === desiredTrack && unlocked) {
+        if (!muted && !hidden && nextTrack !== 'silence') {
+          const slot = getOrCreateSlot(nextTrack);
+          if (slot && slot.audio.paused) {
+            void slot.audio.play().catch(() => {});
+          }
+        }
+        return;
+      }
+      transitionBgm(nextTrack, fadeMs);
     },
     setMuted(nextMuted: boolean) {
       if (muted === nextMuted) return;

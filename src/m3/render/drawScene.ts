@@ -15,6 +15,7 @@ export const MIMIC_SHEET_KEY = 'm3-mimics-sheet';
 export const COMBAT_VFX_SHEET_KEY = 'm3-combat-vfx-sheet';
 export const KALTSIT_CHASE_SHEET_KEY = 'm3-kaltsit-chase-sheet';
 export const DOCTOR_CHASE_SHEET_KEY = 'm3-doctor-chase-sheet';
+export const PRTS_BOSS_SHEET_KEY = 'm3-prts-boss-sheet';
 export const BG_INFIRMARY_KEY = 'm3-art-bg-infirmary';
 export const BG_INTERIOR_KEY = 'm3-art-bg-interior';
 export const BG_FAR_KEY = 'm3-art-bg-far';
@@ -70,6 +71,7 @@ export type MovingPlatformVisual = {
 export type PlayerRenderOptions = Readonly<{
   invuln?: boolean;
   dashing?: boolean;
+  dashInvuln?: boolean;
   climbing?: boolean;
   shield?: number;
   timeMs?: number;
@@ -102,6 +104,7 @@ export type SceneVisuals = {
   updateCameraEffects(camera: Phaser.Cameras.Scene2D.Camera, timeMs: number, dtMs: number, windActive: boolean): void;
   updateSecretWallProximity(playerCx: number, playerCy: number): void;
   setClosurePromptVisible(visible: boolean): void;
+  setPrtsCoreVisualVisible(visible: boolean, tagText?: string): void;
   triggerSpringFx(index: number): void;
   triggerPrtsCoreScareFx(): void;
   spawnLandDust(x: number, y: number): void;
@@ -1170,15 +1173,26 @@ export function drawScene(
     playerGlow.setPosition(px + facing * 3, py - 15);
 
     const invuln = Boolean(opts?.invuln);
+    const dashInvuln = Boolean(opts?.dashInvuln);
     const t = opts?.timeMs ?? 0;
-    playerSprite.setAlpha(invuln && Math.floor(t / 65) % 2 === 0 ? 0.32 : 1);
+    if (dashInvuln) {
+      playerSprite.setAlpha(0.68);
+    } else {
+      playerSprite.setAlpha(invuln && Math.floor(t / 65) % 2 === 0 ? 0.32 : 1);
+    }
 
-    if (opts?.dashing) playerSprite.setTint(THEME.cyanBright);
+    if (dashInvuln) playerSprite.setTint(THEME.yellow);
+    else if (opts?.dashing) playerSprite.setTint(THEME.cyanBright);
     else if (opts?.climbing) playerSprite.setTint(0xd9f99d);
     else playerSprite.clearTint();
 
     const shield = opts?.shield ?? 0;
-    if (shield > 0) {
+    if (dashInvuln) {
+      shieldRing.setVisible(true);
+      shieldRing.setPosition(px, py - 14);
+      shieldRing.setStrokeStyle(2.5, THEME.yellow, 0.95);
+      shieldRing.setScale(reducedMotion ? 1.08 : 1.06 + Math.sin(t * 0.03) * 0.12);
+    } else if (shield > 0) {
       shieldRing.setVisible(true);
       shieldRing.setPosition(px, py - 14);
       const ringColor = shield >= 3 ? THEME.green : shield >= 2 ? THEME.yellow : THEME.shieldCyan;
@@ -1311,6 +1325,15 @@ export function drawScene(
 
   function setClosurePromptVisible(visible: boolean) {
     closureShopPrompt?.setVisible(visible);
+  }
+
+  function setPrtsCoreVisualVisible(visible: boolean, tagText?: string) {
+    prtsCoreOrb?.setVisible(visible);
+    prtsCoreGlow?.setVisible(visible);
+    if (prtsCoreTag) {
+      prtsCoreTag.setVisible(visible || Boolean(tagText));
+      if (tagText) prtsCoreTag.setText(tagText);
+    }
   }
 
   function triggerSpringFx(index: number) {
@@ -1700,6 +1723,7 @@ export function drawScene(
     updateCameraEffects,
     updateSecretWallProximity,
     setClosurePromptVisible,
+    setPrtsCoreVisualVisible,
     triggerSpringFx,
     triggerPrtsCoreScareFx,
     spawnLandDust,

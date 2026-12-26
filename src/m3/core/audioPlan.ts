@@ -7,6 +7,7 @@ export type M3BgmTrackId =
   | 'shop'
   | 'command'
   | 'sunlit'
+  | 'boss_luanxu'
   | 'silence';
 
 export const M3_CROSSFADE_MS = 850;
@@ -34,6 +35,7 @@ const TRACK_BASE_VOLUME: Readonly<Record<M3BgmTrackId, number>> = {
   shop: 0.34,
   command: 0.34,
   sunlit: 0.32,
+  boss_luanxu: 0.42,
   silence: 0,
 };
 

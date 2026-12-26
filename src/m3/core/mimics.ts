@@ -1,6 +1,6 @@
 import { overlaps } from '../world/level';
 import type { Rect } from '../world/level';
-import { COMBAT_RULES, getSlashHitbox, type CombatState } from './combat';
+import { COMBAT_RULES, getSlashHitbox, type CombatModifiers, type CombatState } from './combat';
 
 export const MIMIC_RULES = Object.freeze({
   crateWidth: 20,
@@ -359,6 +359,7 @@ export function resolveSlashOnMimics(
   state: CombatState,
   playerRect: Rect,
   mimics: readonly MimicCreature[],
+  mods?: CombatModifiers,
 ): {
   state: CombatState;
   mimics: MimicCreature[];
@@ -371,7 +372,8 @@ export function resolveSlashOnMimics(
   pogoTriggered: boolean;
   pogoVy: number;
 } {
-  const hitbox = getSlashHitbox(playerRect, state);
+  const hitbox = getSlashHitbox(playerRect, state, mods?.rangeMultiplier);
+  const slashDamage = 1 + (mods?.damageBonus ?? 0);
   if (!hitbox) {
     return {
       state,
@@ -405,7 +407,7 @@ export function resolveSlashOnMimics(
     if (mimic.kind === 'mimic_crate') {
       hitCount += 1;
       newHitIds.push(mimic.id);
-      const hp = mimic.hp - 1;
+      const hp = mimic.hp - slashDamage;
       if (hp <= 0) {
         defeatedCrateCount += 1;
         rewardLmd += MIMIC_RULES.crateLmdReward;

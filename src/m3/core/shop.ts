@@ -5,7 +5,10 @@ export type ShopItemId =
   | 'armor_plate'
   | 'shield_capacitor'
   | 'prts_radar'
-  | 'wind_boots';
+  | 'wind_boots'
+  | 'claw_amp'
+  | 'claw_reach'
+  | 'claw_haste';
 
 export type ShopItemIcon = 'sanity' | 'device' | 'orundum' | 'originite' | 'lmd';
 
@@ -35,6 +38,18 @@ export const SHOP_CATALOG: readonly ShopItemDef[] = [
   {
     id: 'wind_boots', name: '磁力防滑猫爪靴', code: 'MAG-PAWS',
     desc: '跑速 +15%，高空逆风与输送带阻力减半，甲板疾驰更稳', price: 260, repeatable: false, icon: 'originite',
+  },
+  {
+    id: 'claw_amp', name: '源石晶爪增幅器', code: 'CLAW-AMP',
+    desc: '猫爪挥击与下劈伤害 +1，普通敌人一击放倒，压制核心更快', price: 280, repeatable: false, icon: 'originite',
+  },
+  {
+    id: 'claw_reach', name: '晶簇延伸刃', code: 'CLAW-EXT',
+    desc: '猫爪挥击与下劈范围与爪光同步扩大 45%，近身拼刀更安全', price: 260, repeatable: false, icon: 'device',
+  },
+  {
+    id: 'claw_haste', name: '高频神经伺服', code: 'CLAW-SPD',
+    desc: '挥爪冷却间隔减半，高频连劈与弹反能量弹更跟手', price: 240, repeatable: false, icon: 'orundum',
   },
 ];
 
@@ -103,5 +118,11 @@ export function buyShopItem(run: Run, itemId: ShopItemId): ShopPurchaseResult {
       return { run: { ...base, hasRadar: true }, bought: true };
     case 'wind_boots':
       return { run: { ...base, hasWindBoots: true }, bought: true };
+    case 'claw_amp':
+      return { run: { ...base, hasClawAmp: true }, bought: true };
+    case 'claw_reach':
+      return { run: { ...base, hasClawReach: true }, bought: true };
+    case 'claw_haste':
+      return { run: { ...base, hasClawHaste: true }, bought: true };
   }
 }
