@@ -2,11 +2,10 @@ import type { Run } from '../core/progress';
 import {
   NORMAL_ROOM_COUNT,
   WORLD_ROOMS,
-  WORLD_ROOM_LIST,
   type RoomId,
-  type RoomTheme,
-  type WorldRoom,
 } from '../world/worldMap';
+
+import { getMapLayout } from './mapLayout';
 
 export type M3MinimapProps = Readonly<{
   run?: Run;
@@ -18,127 +17,13 @@ export type M3MinimapProps = Readonly<{
   onToggleExpand: () => void;
 }>;
 
-const THEME_FILL: Readonly<Record<RoomTheme, string>> = {
-  infirmary: '#17344a',
-  interior: '#1c3244',
-  hangar: '#1b2c3d',
-  cargo: '#38291d',
-  workshop: '#3b1c2a',
-  pipeway: '#16353d',
-  command: '#1d263d',
-  greenhouse: '#163b2d',
-  training: '#2a2e42',
-  sunlit: '#473c17',
-  prts_core: '#2b0c16',
-};
-
-const THEME_STROKE: Readonly<Record<RoomTheme, string>> = {
-  infirmary: '#7dd3fc',
-  interior: '#38bdf8',
-  hangar: '#60a5fa',
-  cargo: '#f5b82e',
-  workshop: '#fb7185',
-  pipeway: '#22d3ee',
-  command: '#818cf8',
-  greenhouse: '#4ade80',
-  training: '#f0d878',
-  sunlit: '#ffd802',
-  prts_core: '#d93848',
-};
-
-function hasUncollectedOriginite(room: WorldRoom, collectedIds: readonly string[]): boolean {
-  return room.level.originitePickups.some((_, idx) => !collectedIds.includes(`${room.id}:${idx}`));
-}
-
-function hasPendingOperator(room: WorldRoom, run: Run): boolean {
-  return Boolean(
-    (room.level.elysium && !run.rescuedElysium)
-    || (room.level.closure && !run.metClosure)
-    || (room.level.thorns && !run.metThorns),
-  );
-}
-
-function renderMapSvg(
-  run: Run,
-  playerNorm: Readonly<{ x: number; y: number }>,
-  expanded: boolean,
-) {
-  const maxGridX = Math.max(1, ...WORLD_ROOM_LIST.map((r) => r.gridX + r.gridW));
-  const maxGridY = Math.max(1, ...WORLD_ROOM_LIST.map((r) => r.gridY + r.gridH));
-  const cellW = expanded ? 46 : 13;
-  const cellH = expanded ? 46 : 14;
-  const gap = expanded ? 5 : 2;
-  const pad = expanded ? 12 : 4;
-  const totalW = pad * 2 + maxGridX * cellW + (maxGridX - 1) * gap;
-  const totalH = pad * 2 + maxGridY * cellH + (maxGridY - 1) * gap;
-
-  const visited = new Set<RoomId>(run.visitedRooms);
-  const adjacentUnknown = new Set<RoomId>();
-  for (const roomId of visited) {
-    const room = WORLD_ROOMS[roomId];
-    for (const exit of room.exits) {
-      if (exit.hidden) continue;
-      const target = WORLD_ROOMS[exit.targetRoom];
-      if (!visited.has(exit.targetRoom) && !target.secret) {
-        adjacentUnknown.add(exit.targetRoom);
-      }
-    }
-  }
-  // 购买 PRTS 全舰探矿芯片后，显示所有未探索的普通区域（隐藏核心房仍保持秘密！）
-  const radarRevealed = new Set<RoomId>();
-  if (run.hasRadar) {
-    for (const room of WORLD_ROOM_LIST) {
-      if (!room.secret && !visited.has(room.id)) {
-        radarRevealed.add(room.id);
-      }
-    }
-  }
-
-  const boxOf = (room: WorldRoom) => ({
-    x: pad + room.gridX * (cellW + gap),
-    y: pad + room.gridY * (cellH + gap),
-    w: room.gridW * cellW + (room.gridW - 1) * gap,
-    h: room.gridH * cellH + (room.gridH - 1) * gap,
-  });
-
-  const connectors: Array<{ key: string; x1: number; y1: number; x2: number; y2: number; known: boolean; secret: boolean }> = [];
-  const seenPairs = new Set<string>();
-  for (const room of WORLD_ROOM_LIST) {
-    const roomVisible = visited.has(room.id) || radarRevealed.has(room.id);
-    if (!roomVisible) continue;
-    const a = boxOf(room);
-    for (const exit of room.exits) {
-      const target = WORLD_ROOMS[exit.targetRoom];
-      if ((exit.hidden || target.secret) && !visited.has(exit.targetRoom)) continue;
-      const pairKey = [room.id, exit.targetRoom].sort().join('--');
-      if (seenPairs.has(pairKey)) continue;
-      seenPairs.add(pairKey);
-      const b = boxOf(target);
-      const known = visited.has(room.id) && visited.has(exit.targetRoom);
-      const secret = Boolean(room.secret || target.secret);
-      if (exit.side === 'left' || exit.side === 'right') {
-        const yMin = Math.max(a.y, b.y);
-        const yMax = Math.min(a.y + a.h, b.y + b.h);
-        const y = (yMin + yMax) / 2;
-        const leftBox = a.x < b.x ? a : b;
-        const rightBox = a.x < b.x ? b : a;
-        connectors.push({ key: pairKey, x1: leftBox.x + leftBox.w, y1: y, x2: rightBox.x, y2: y, known, secret });
-      } else {
-        const xMin = Math.max(a.x, b.x);
-        const xMax = Math.min(a.x + a.w, b.x + b.w);
-        const x = (xMin + xMax) / 2;
-        const topBox = a.y < b.y ? a : b;
-        const botBox = a.y < b.y ? b : a;
-        connectors.push({ key: pairKey, x1: x, y1: topBox.y + topBox.h, x2: x, y2: botBox.y, known, secret });
-      }
-    }
-  }
-
+function renderMapSvg(run: Run, playerNorm: { x: number; y: number }) {
+  const { totalW, totalH, rooms, connectors } = getMapLayout(run, true);
   const normalVisitedCount = run.visitedRooms.filter((id) => !WORLD_ROOMS[id].secret).length;
 
   return (
     <svg
-      className={expanded ? 'm3-map-svg m3-map-svg--expanded' : 'm3-map-svg'}
+      className="m3-map-svg m3-map-svg--expanded" shapeRendering="crispEdges"
       viewBox={`0 0 ${totalW} ${totalH}`}
       role="img"
       aria-label={`罗德岛舰内战术地图：当前位于 ${run.sectionTitle}，已探索 ${normalVisitedCount} / ${NORMAL_ROOM_COUNT} 个区域`}
@@ -151,162 +36,33 @@ function renderMapSvg(
           x2={c.x2}
           y2={c.y2}
           stroke={c.secret ? '#d93848' : c.known ? '#7dd3fc' : '#f5b82e'}
-          strokeWidth={expanded ? 3 : 1.8}
+          strokeWidth={3}
           strokeDasharray={c.known ? undefined : '2 2'}
           opacity={c.known ? 0.85 : 0.65}
         />
       ))}
 
-      {/* 未探索普通区域（相邻迷雾或 PRTS 探矿雷达标出） */}
-      {WORLD_ROOM_LIST.filter((room) => !visited.has(room.id) && (adjacentUnknown.has(room.id) || radarRevealed.has(room.id))).map((room) => {
-        const b = boxOf(room);
-        const scanned = radarRevealed.has(room.id);
-        const hasOrigin = scanned && hasUncollectedOriginite(room, run.collectedOriginiteIds);
-        const hasOp = scanned && hasPendingOperator(room, run);
-        return (
-          <g key={`unknown-${room.id}`}>
-            <rect
-              x={b.x}
-              y={b.y}
-              width={b.w}
-              height={b.h}
-              rx={expanded ? 3 : 1.5}
-              fill={scanned ? '#0e1d2b' : '#0c141d'}
-              fillOpacity={0.78}
-              stroke={scanned ? '#38bdf8' : '#64748b'}
-              strokeWidth={expanded ? 1.5 : 1}
-              strokeDasharray={expanded ? '4 3' : '2 2'}
-            />
-            <text
-              x={b.x + b.w / 2}
-              y={b.y + b.h / 2 + (expanded ? 4 : 3)}
-              textAnchor="middle"
-              fill={scanned ? '#7dd3fc' : '#94a3b8'}
-              fontSize={expanded ? (scanned ? 10 : 13) : 7.5}
-              fontWeight="700"
-              fontFamily="Bender, 'Source Han Sans SC', sans-serif"
-            >
-              {expanded && scanned ? room.shortLabel : '?'}
-            </text>
-            {hasOrigin && (
-              <polygon
-                points={expanded
-                  ? `${b.x + b.w - 13},${b.y + 8} ${b.x + b.w - 8},${b.y + 13} ${b.x + b.w - 13},${b.y + 18} ${b.x + b.w - 18},${b.y + 13}`
-                  : `${b.x + b.w - 5},${b.y + 2} ${b.x + b.w - 2.5},${b.y + 4.5} ${b.x + b.w - 5},${b.y + 7} ${b.x + b.w - 7.5},${b.y + 4.5}`}
-                fill="#ffd802"
-              />
-            )}
-            {hasOp && (
-              <circle
-                cx={b.x + b.w - (expanded ? 13 : 5)}
-                cy={b.y + b.h - (expanded ? 10 : 4.5)}
-                r={expanded ? 4 : 2}
-                fill={room.level.closure ? '#fb7185' : room.level.thorns ? '#f0d878' : '#38bdf8'}
-              />
-            )}
-          </g>
-        );
-      })}
-
-      {/* 已探索房间 */}
-      {WORLD_ROOM_LIST.filter((room) => visited.has(room.id)).map((room) => {
-        const b = boxOf(room);
-        const isCurrent = room.id === run.currentRoomId;
-        const hasOrigin = hasUncollectedOriginite(room, run.collectedOriginiteIds);
-        const hasCheckpoint = room.level.checkpoints.length > 0;
-        const isActiveCp = run.checkpointRoomId === room.id;
-        const pendingOp = hasPendingOperator(room, run);
-        const hasGoal = Boolean(room.level.goal);
-
-        return (
-          <g key={room.id}>
-            <rect
-              x={b.x}
-              y={b.y}
-              width={b.w}
-              height={b.h}
-              rx={expanded ? 3 : 1.5}
-              fill={THEME_FILL[room.theme]}
-              fillOpacity={isCurrent ? 0.96 : 0.8}
-              stroke={isCurrent ? '#edf2f1' : THEME_STROKE[room.theme]}
-              strokeWidth={isCurrent ? (expanded ? 2.4 : 1.7) : (expanded ? 1.4 : 1)}
-            />
-
-            {expanded && (
-              <text
-                x={b.x + b.w / 2}
-                y={b.y + (room.gridH > 1 ? 22 : 16)}
-                textAnchor="middle"
-                fill={room.secret ? '#ff8a95' : '#edf2f1'}
-                fontSize={10.5}
-                fontWeight="700"
-                fontFamily="Bender, 'Source Han Sans SC', sans-serif"
-              >
-                {room.shortLabel}
-              </text>
-            )}
-
-            {hasCheckpoint && (
-              <rect
-                x={b.x + (expanded ? 7 : 2.5)}
-                y={b.y + b.h - (expanded ? 12 : 5.5)}
-                width={expanded ? 6.5 : 3}
-                height={expanded ? 6.5 : 3}
-                fill={isActiveCp ? '#4ade80' : '#f5b82e'}
-              />
-            )}
-
-            {hasOrigin && (
-              <polygon
-                points={expanded
-                  ? `${b.x + b.w - 13},${b.y + 8} ${b.x + b.w - 8},${b.y + 13} ${b.x + b.w - 13},${b.y + 18} ${b.x + b.w - 18},${b.y + 13}`
-                  : `${b.x + b.w - 5},${b.y + 2} ${b.x + b.w - 2.5},${b.y + 4.5} ${b.x + b.w - 5},${b.y + 7} ${b.x + b.w - 7.5},${b.y + 4.5}`}
-                fill="#ffd802"
-              />
-            )}
-
-            {pendingOp && (
-              <circle
-                cx={b.x + b.w - (expanded ? 13 : 5)}
-                cy={b.y + b.h - (expanded ? 10 : 4.5)}
-                r={expanded ? 4 : 2}
-                fill={room.level.closure ? '#fb7185' : room.level.thorns ? '#f0d878' : '#38bdf8'}
-              />
-            )}
-
-            {hasGoal && (
-              <circle
-                cx={b.x + b.w - (expanded ? 14 : 5.5)}
-                cy={b.y + b.h / 2}
-                r={expanded ? 5 : 2.4}
-                fill="none"
-                stroke="#ffd802"
-                strokeWidth={expanded ? 2 : 1.2}
-              />
-            )}
-
-            {isCurrent && (
-              <g className="m3-map-player">
-                <circle
-                  cx={b.x + 4 + playerNorm.x * Math.max(4, b.w - 8)}
-                  cy={b.y + 4 + playerNorm.y * Math.max(4, b.h - 8)}
-                  r={expanded ? 6 : 3}
-                  fill="#4ade80"
-                  fillOpacity={0.32}
-                />
-                <circle
-                  cx={b.x + 4 + playerNorm.x * Math.max(4, b.w - 8)}
-                  cy={b.y + 4 + playerNorm.y * Math.max(4, b.h - 8)}
-                  r={expanded ? 3.5 : 1.9}
-                  fill="#4ade80"
-                  stroke="#0b1016"
-                  strokeWidth={1}
-                />
-              </g>
-            )}
-          </g>
-        );
-      })}
+      {rooms.map(({ room, x, y, w, h, known, scanned, current, fill, stroke, operator, originite, checkpoint, goal }) => (
+        <g key={room.id} transform={`translate(${x} ${y})`}>
+          <rect width={w} height={h} fill={fill} fillOpacity={current ? 1 : 0.8}
+            stroke={stroke} strokeWidth={current ? 3 : 1.5} strokeDasharray={known ? undefined : '4 3'} />
+          <text x={w / 2} y={known ? (room.gridH > 1 ? 22 : 16) : h / 2 + 4}
+            textAnchor="middle" fill={room.secret ? '#ff8a95' : known ? '#edf2f1' : '#94c8e0'}
+            fontSize={known || scanned ? 11 : 13} fontWeight="700">
+            {known || scanned ? room.shortLabel : '?'}
+          </text>
+          {checkpoint && <rect x={7} y={h - 12} width={7} height={7} fill={checkpoint} />}
+          {originite && <path transform={`translate(${w - 9} 8)`} d="M0 -5 L5 0 0 5 -5 0Z" fill="#ffd802" />}
+          {operator && <rect x={w - 15} y={h - 14} width={8} height={8} fill={operator} />}
+          {goal && <rect x={w - 16} y={h / 2 - 5} width={10} height={10} fill="none" stroke="#ffd802" strokeWidth={2} />}
+          {current && (
+            <g className="m3-map-player" transform={`translate(${5 + playerNorm.x * (w - 10)} ${5 + playerNorm.y * (h - 10)})`}>
+              <rect x={-6} y={-6} width={12} height={12} fill="#4ade80" fillOpacity={0.32} />
+              <path d="M-2 -4H2V-2H4V2H2V4H-2V2H-4V-2H-2Z" fill="#4ade80" stroke="#0b1016" />
+            </g>
+          )}
+        </g>
+      ))}
     </svg>
   );
 }
@@ -333,15 +89,10 @@ export function M3Minimap({
           type="button"
           className="m3-minimap"
           onClick={onToggleExpand}
-          aria-label="展开罗德岛战术地图（快捷键 M）"
+          aria-label={`展开罗德岛战术地图（快捷键 M），${run.sectionTitle}，已探索 ${normalVisited}/${NORMAL_ROOM_COUNT}`}
           title="点击或按 M 展开战术地图"
         >
-          <div className="m3-minimap__head">
-            <span>PRTS // MAP</span>
-            <span>{normalVisited}/{NORMAL_ROOM_COUNT}{foundSecret ? '+1' : ''}</span>
-          </div>
-          {renderMapSvg(run, pos, false)}
-          <span className="m3-minimap__hint">{run.hasRadar ? 'RADAR ON · M' : 'M 展开'}</span>
+          <span className="m3-instructions">{run.sectionTitle}，已探索 {normalVisited}/{NORMAL_ROOM_COUNT}{foundSecret ? '+1' : ''}</span>
         </button>
       )}
 
@@ -359,14 +110,14 @@ export function M3Minimap({
                     从头开始
                   </button>
                 )}
-                <button type="button" className="m3-action m3-action--ghost m3-map-modal__close" onClick={onToggleExpand}>
+                <button autoFocus type="button" className="m3-action m3-action--ghost m3-map-modal__close" onClick={onToggleExpand}>
                   关闭 (M)
                 </button>
               </div>
             </div>
 
             <div className="m3-map-canvas-wrap">
-              {renderMapSvg(run, pos, true)}
+              {renderMapSvg(run, pos)}
             </div>
 
             {fastTravelRooms.length > 0 && onFastTravel && (

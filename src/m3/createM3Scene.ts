@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { createHudScene, type HudState } from './render/hudScene';
+import { ABILITY_DURATION_MS } from './ui/hudModel';
 import bgCargoUrl from '../../assets/m3/bg-rhodes-cargo.png';
 import bgCommandUrl from '../../assets/m3/bg-rhodes-command.png';
 import bgFarUrl from '../../assets/m3/bg-rhodes-far.png';
@@ -303,6 +305,7 @@ export function createM3Scene(
     let disposed = false;
     let resolved = false;
     let paused = false;
+    const hud: HudState = { muted: false, paused: false };
 
     // 跨房间持久状态留在场景外层，切房 restart 时不会丢失
     let run: Run = gymMode
@@ -1005,6 +1008,7 @@ export function createM3Scene(
               fastTravel: (targetRoomId: RoomId) => activeSceneRef?.fastTravelToCheckpoint(targetRoomId),
               setPaused: (nextPaused: boolean, reason?: 'map' | 'shop') => {
                 paused = nextPaused;
+                hud.paused = nextPaused;
                 if (nextPaused) {
                   input.clear();
                   activeSceneRef?.clearClock();
@@ -1014,7 +1018,10 @@ export function createM3Scene(
                 }
               },
               unlockAudio: () => audio.unlock(),
-              setMuted: (nextMuted: boolean) => audio.setMuted(nextMuted),
+              setMuted: (nextMuted: boolean) => {
+                hud.muted = nextMuted;
+                audio.setMuted(nextMuted);
+              },
               buyItem: (itemId: ShopItemId) => {
                 const res = buyShopItem(run, itemId);
                 audio.playSfx(res.bought ? 'shopBuy' : 'shopFail');
@@ -1965,6 +1972,7 @@ export function createM3Scene(
       }
 
       emitSnapshot(force = false) {
+        if (lastAbilityUnlock && Date.now() - lastAbilityUnlock.at >= ABILITY_DURATION_MS) lastAbilityUnlock = undefined;
         const activeStory = getActiveStoryLine(storyFeed, elapsedMs);
         const dashReady = this.isDashReady();
         const windActive = this.isWindActive();
@@ -2020,7 +2028,7 @@ export function createM3Scene(
         this.lastEmittedChaseTenths = chaseTenths;
         this.lastEmittedNormX = playerNorm.x;
         this.lastEmittedNormY = playerNorm.y;
-        onStatus({
+        const snapshot: M3SceneSnapshot = {
           run,
           activeStory,
           dashReady,
@@ -2037,7 +2045,9 @@ export function createM3Scene(
           playerNorm,
           gymMode,
           gymWindEnabled,
-        });
+        };
+        hud.snapshot = snapshot;
+        onStatus(snapshot);
       }
 
       fastTravelToCheckpoint(targetRoomId: RoomId) {
@@ -3162,7 +3172,7 @@ export function createM3Scene(
             customUpdate: true,
           },
         },
-        scene: RhodesWorldScene,
+        scene: [RhodesWorldScene, createHudScene(host, hud, reducedMotion)],
       });
     } catch (error) {
       reject(error);

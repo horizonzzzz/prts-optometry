@@ -131,12 +131,12 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
-  expect(container.querySelector('.m3-location')?.textContent).toContain('RHODES ISLAND // PRTS-M3');
-  expect(container.querySelector('.m3-location')?.textContent).toContain('MED-01 · 医务室逃脱廊');
-  expect(container.querySelectorAll('.m3-hp__pip--on')).toHaveLength(3);
-  expect(container.querySelector('.m3-chip--lmd')?.textContent).toContain('100');
-  expect(container.textContent).toContain('RECALL 00');
-  expect(container.querySelector('.m3-chip--boost')).toBeNull();
+  expect(container.querySelector('.m3-location, .m3-comms, .m3-ability-banner, .m3-minimap svg')).toBeNull();
+  const status = container.querySelector('.m3-status-text')!;
+  expect(status.textContent).toContain('MED-01 · 医务室逃脱廊');
+  expect(status.textContent).toContain('生命 3/3');
+  expect(status.textContent).toContain('龙门币 100');
+  expect(status.textContent).not.toContain('二段跳');
   expect(container.querySelector('.m3-control--dash')).toBeNull();
   expect(container.querySelector('.m3-minimap')?.textContent).toContain('1/12');
 
@@ -145,6 +145,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   await act(async () => minimapBtn.click());
   expect(container.querySelector('.m3-minimap')).toBeNull();
   expect(container.querySelector('.m3-map-modal')).not.toBeNull();
+  expect(document.activeElement?.textContent).toBe('关闭 (M)');
   expect(container.querySelector('.m3-map-canvas-wrap')).not.toBeNull();
   expect(container.querySelector('.m3-map-modal')?.textContent).not.toMatch(/寻极境|寻可露希尔|需冲刺/);
   expect(scene.setPaused).toHaveBeenLastCalledWith(true, 'map');
@@ -203,7 +204,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
     { prtsScareAt: 12345 },
   )));
   expect(container.querySelector('.m3-priestess-scare')).not.toBeNull();
-  expect(container.querySelector('.m3-comms--priestess')).not.toBeNull();
+  expect(container.querySelector('.m3-story-text')?.textContent).toContain('普瑞赛斯');
 
   // PRTS 隐藏核心高难 Boss 血条与击败后的「无奖励」弹窗
   await act(async () => report(snap(
@@ -211,7 +212,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
     undefined,
     { prtsBoss: { active: true, hp: 24, maxHp: 36, phase: 2, mode: 'fighting' } },
   )));
-  const bossHud = container.querySelector('.m3-boss-hud')!;
+  const bossHud = container.querySelector('.m3-boss-text')!;
   expect(bossHud).not.toBeNull();
   expect(bossHud.textContent).toContain('PRTS // 底层核心');
   expect(bossHud.textContent).toContain('24/36');
@@ -252,28 +253,21 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
     { dashReady: true, windActive: true, abilityUnlock: { id: 'dash', at: 99999 } },
   )));
   expect(container.querySelector('.m3-viewport--sunlit')).not.toBeNull();
-  expect(container.querySelector('.m3-chip--boost')?.textContent).toContain('二段跳 [Space]');
-  expect(container.querySelector('.m3-chip--shield')?.textContent).toContain('SHIELD ×1');
-  expect(container.querySelector('.m3-chip--originite')?.textContent).toContain('4/8');
-  expect(container.querySelector('.m3-chip--dash')?.textContent).toContain('冲刺 [Shift/K/X] · 就绪');
-  expect(container.querySelector('.m3-chip--dash')?.className).toContain('m3-just-unlocked');
+  const gearedStatus = container.querySelector('.m3-status-text')!;
+  for (const label of ['二段跳', '护盾 ×1', '4/8', '冲刺就绪', '逆风']) expect(gearedStatus.textContent).toContain(label);
   expect(container.querySelector('.m3-control--dash')?.className).toContain('m3-just-unlocked');
-  expect(container.querySelector('.m3-chip--wind')?.textContent).toContain('WIND // 逆风');
   expect(container.querySelector('.m3-control--dash')).not.toBeNull();
   expect(container.querySelector('.m3-minimap')?.textContent).toContain('6/12');
 
-  const abilityBanner = container.querySelector('.m3-ability-banner')!;
+  const abilityBanner = container.querySelector('.m3-ability-text')!;
   expect(abilityBanner).not.toBeNull();
-  expect(abilityBanner.className).toContain('m3-ability-banner--rose');
   expect(abilityBanner.textContent).toContain('工程冲刺');
   expect(abilityBanner.textContent).toContain('Shift / K / X');
 
-  const comms = container.querySelector('.m3-comms')!;
-  expect(comms.className).toContain('m3-comms--closure');
-  expect(comms.querySelector('img.m3-comms__portrait')).not.toBeNull();
+  const comms = container.querySelector('.m3-story-text')!;
   expect(comms.textContent).toContain('CLOSURE // 可露希尔');
 
-  // Mon3tr 立绘头像与受伤/互动通讯条正常渲染
+  // 画布中的通讯同步到读屏区域
   await act(async () => report(snap(
     geared,
     {
@@ -285,9 +279,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
       durationMs: 2200,
     },
   )));
-  const mon3trComms = container.querySelector('.m3-comms')!;
-  expect(mon3trComms.className).toContain('m3-comms--mon3tr');
-  expect(mon3trComms.querySelector('img.m3-comms__portrait')?.getAttribute('src')).toBeTruthy();
+  const mon3trComms = container.querySelector('.m3-story-text')!;
   expect(mon3trComms.textContent).toContain('MON3TR // Mon3tr');
 
   // Checkpoint recall offers both checkpoint continue and full restart
@@ -316,7 +308,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
       'sunlit_west', 'sunlit_bow', 'prts_core',
     ],
   })));
-  expect(container.querySelector('.m3-comms')).toBeNull();
+  expect(container.querySelector('.m3-story-text')).toBeNull();
   const overlay = container.querySelector('.m3-overlay')!;
   expect(overlay.textContent).toContain('OPERATION CLEAR // RHODES ISLAND');
   expect(overlay.textContent).toContain('营救博士成功！');

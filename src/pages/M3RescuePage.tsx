@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { createM3Scene, type M3AbilityUnlockEvent, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
+import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
 import type { ShopItemId, ShopPurchaseResult } from '../m3/core/shop';
-import { ABILITY_UNLOCKS, type StoryLine } from '../m3/core/story';
+import { hudLabels, BOSS_PHASES } from '../m3/ui/hudModel';
+import { ABILITY_UNLOCKS } from '../m3/core/story';
 import { M3Minimap } from '../m3/ui/M3Minimap';
 import { M3ShopModal } from '../m3/ui/M3ShopModal';
 import { M3TouchJoystick } from '../m3/ui/M3TouchJoystick';
@@ -16,41 +17,12 @@ import {
 } from '../m3/ui/mobileFullscreen';
 import { GYM_ZONES } from '../m3/world/gymWarehouse';
 import { NORMAL_ROOM_COUNT, WORLD_ROOMS } from '../m3/world/worldMap';
-import itemDeviceIcon from '../../assets/m3/item-device.png?inline';
-import itemLmdIcon from '../../assets/m3/item-lmd.png?inline';
-import itemOriginiteIcon from '../../assets/m3/item-originite.png?inline';
-import itemSanityIcon from '../../assets/m3/item-sanity.png?inline';
 import portraitClosure from '../../assets/m3/portrait-closure.png?inline';
-import portraitDoctor from '../../assets/m3/portrait-doctor.png?inline';
-import portraitElysium from '../../assets/m3/portrait-elysium.png?inline';
 import portraitKaltsit from '../../assets/m3/portrait-kaltsit.png?inline';
 import portraitMon3tr from '../../assets/m3/portrait-mon3tr.png?inline';
-import portraitPriestess from '../../assets/m3/portrait-priestess.png?inline';
-import portraitThorns from '../../assets/m3/portrait-thorns.png?inline';
 import priestessStareImage from '../../assets/m3/priestess-stare.png?inline';
 import recallImage from '../../assets/m3/recall-kaltsit.png?inline';
 import '../styles/m3.scss';
-
-const SPEAKER_CLASS: Record<StoryLine['speaker'], string> = {
-  elysium: 'm3-comms--elysium',
-  thorns: 'm3-comms--thorns',
-  kaltsit: 'm3-comms--kaltsit',
-  doctor: 'm3-comms--doctor',
-  prts: 'm3-comms--prts',
-  closure: 'm3-comms--closure',
-  priestess: 'm3-comms--priestess',
-  mon3tr: 'm3-comms--mon3tr',
-};
-
-const SPEAKER_PORTRAIT: Partial<Record<StoryLine['speaker'], string>> = {
-  elysium: portraitElysium,
-  thorns: portraitThorns,
-  kaltsit: portraitKaltsit,
-  doctor: portraitDoctor,
-  closure: portraitClosure,
-  priestess: portraitPriestess,
-  mon3tr: portraitMon3tr,
-};
 
 export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
   if (recallCount <= 2) return 'S';
@@ -75,7 +47,6 @@ export default function M3RescuePage() {
   const lastScareAt = useRef<number | undefined>(undefined);
   const lastBossRewardAt = useRef<number | undefined>(undefined);
   const lastQuickRespawnAt = useRef<number | undefined>(undefined);
-  const lastAbilityUnlockAt = useRef<number | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<M3SceneSnapshot | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
@@ -84,14 +55,12 @@ export default function M3RescuePage() {
   const [bossRewardOpen, setBossRewardOpen] = useState(false);
   const [scareActive, setScareActive] = useState(false);
   const [quickRecallActive, setQuickRecallActive] = useState(false);
-  const [abilityBanner, setAbilityBanner] = useState<M3AbilityUnlockEvent | null>(null);
   const [muted, setMuted] = useState(false);
   const [showTouchControls, setShowTouchControls] = useState(() => !isDesktopFinePointer());
   const run = snapshot?.run;
   const modalOpen = mapExpanded || shopOpen || bossRewardOpen;
   const activeStory = run?.status === 'playing' && !modalOpen ? snapshot?.activeStory : undefined;
   const dashReady = Boolean(snapshot?.dashReady);
-  const windActive = Boolean(snapshot?.windActive);
   const gymWindEnabled = Boolean(snapshot?.gymWindEnabled);
   const nearClosure = Boolean(snapshot?.nearClosure);
   const nearVine = Boolean(snapshot?.nearVine);
@@ -180,6 +149,8 @@ export default function M3RescuePage() {
     let mounted: M3Scene | undefined;
     const controls = input.current;
     setReady(false);
+    setSnapshot(null);
+    setMuted(false);
     setError(false);
     setMapExpanded(false);
     setShopOpen(false);
@@ -273,16 +244,6 @@ export default function M3RescuePage() {
     return () => window.clearTimeout(timer);
   }, [snapshot?.quickRespawnAt]);
 
-  // 能力获取高醒目战术提示横幅（4.4 秒自动消退，不阻塞操作）
-  useEffect(() => {
-    const unlock = snapshot?.abilityUnlock;
-    if (!unlock || unlock.at === lastAbilityUnlockAt.current) return;
-    lastAbilityUnlockAt.current = unlock.at;
-    setAbilityBanner(unlock);
-    const timer = window.setTimeout(() => setAbilityBanner(null), 4400);
-    return () => window.clearTimeout(timer);
-  }, [snapshot?.abilityUnlock]);
-
   function press(event: ReactPointerEvent<HTMLButtonElement>, action: InputAction) {
     if (!active || event.button !== 0) return;
     event.preventDefault();
@@ -308,9 +269,7 @@ export default function M3RescuePage() {
     setBossRewardOpen(false);
     lastScareAt.current = undefined;
     lastBossRewardAt.current = undefined;
-    lastAbilityUnlockAt.current = undefined;
     setScareActive(false);
-    setAbilityBanner(null);
     scene.current?.setPaused?.(false);
     input.current.clear();
     if (scene.current?.restartFull) scene.current.restartFull();
@@ -325,6 +284,7 @@ export default function M3RescuePage() {
   const normalVisitedCount = run
     ? run.visitedRooms.filter((id) => !WORLD_ROOMS[id].secret).length
     : 1;
+  const abilityBanner = snapshot?.abilityUnlock;
   const activeAbilityDef = abilityBanner && run?.status === 'playing' && !modalOpen
     ? ABILITY_UNLOCKS[abilityBanner.id]
     : undefined;
@@ -367,13 +327,13 @@ export default function M3RescuePage() {
             event.preventDefault();
             if (!event.repeat) input.current.set(event.code, action, true);
           }}>
-          <div className={`m3-viewport ${run?.zoneIndex === 2 ? 'm3-viewport--sunlit' : ''} ${run?.currentRoomId === 'prts_core' ? 'm3-viewport--core' : ''}`}>
+          <div className={`m3-viewport ${ready ? 'm3-viewport--ready' : ''} ${run?.zoneIndex === 2 ? 'm3-viewport--sunlit' : ''} ${run?.currentRoomId === 'prts_core' ? 'm3-viewport--core' : ''}`}>
             <div ref={host} className="m3-canvas" aria-hidden="true" />
             <nav className="m3-tools" aria-label="游戏选项">
-              <Link to="/index" className="m3-tool" aria-label="返回游戏菜单">‹</Link>
-              <button type="button" className="m3-tool" onClick={toggleFullscreen} aria-label="切换全屏">⛶</button>
+              <Link to="/index" className="m3-tool" title="返回游戏菜单" aria-label="返回游戏菜单">‹</Link>
+              <button type="button" className="m3-tool" title="切换全屏" onClick={toggleFullscreen} aria-label="切换全屏">⛶</button>
               {!gymMode && (
-                <button type="button" className="m3-tool m3-tool--map" onClick={toggleMap} aria-label="切换战术地图">M</button>
+                <button type="button" className="m3-tool m3-tool--map" title="战术地图 (M)" onClick={toggleMap} aria-label="切换战术地图">M</button>
               )}
               <button
                 type="button"
@@ -456,145 +416,28 @@ export default function M3RescuePage() {
                 onToggleExpand={toggleMap}
               />
             )}
-            {snapshot?.chaseTimeLeftMs !== undefined && run?.status === 'playing' && (
-              <div className="m3-chase-hud" role="status" aria-live="off">
-                <span className="m3-chase-hud__tag">KAL&apos;TSIT CHASE</span>
-                <strong>{(snapshot.chaseTimeLeftMs / 1000).toFixed(1)}s · 冲进右侧逃生艇！</strong>
-              </div>
-            )}
-            {snapshot?.prtsBoss?.active && run?.status === 'playing' && (
-              <div
-                className={`m3-boss-hud m3-boss-hud--p${snapshot.prtsBoss.phase}`}
-                role="status"
-                aria-label={`PRTS 底层核心生命值 ${snapshot.prtsBoss.hp}/${snapshot.prtsBoss.maxHp}`}
-              >
-                <div className="m3-boss-hud__head">
-                  <span className="m3-boss-hud__name">PRTS // 底层核心</span>
-                  <span className="m3-boss-hud__phase">
-                    {snapshot.prtsBoss.phase === 3
-                      ? 'OVERWRITE · 乱序'
-                      : snapshot.prtsBoss.phase === 2
-                        ? 'PHASE 02 · 重构'
-                        : 'PHASE 01 · 防卫'}
-                  </span>
-                  <span className="m3-boss-hud__hp">
-                    {snapshot.prtsBoss.hp}/{snapshot.prtsBoss.maxHp}
-                  </span>
-                </div>
-                <div className="m3-boss-hud__track">
-                  <div
-                    className="m3-boss-hud__fill"
-                    style={{ width: `${Math.max(0, Math.min(100, (snapshot.prtsBoss.hp / snapshot.prtsBoss.maxHp) * 100))}%` }}
-                  />
-                  <i className="m3-boss-hud__tick m3-boss-hud__tick--1" aria-hidden="true" />
-                  <i className="m3-boss-hud__tick m3-boss-hud__tick--2" aria-hidden="true" />
-                </div>
+            {active && snapshot && (
+              <div className="m3-instructions">
+                <span className="m3-status-text">
+                  {run.sectionTitle} · 生命 {hp}/{maxHp} · 护盾 ×{shield} · 龙门币 {run.lmd} · 源石 {run.originiteCount}/{run.totalOriginite}
+                  {' · 回收 '}{run.recallCount} · {hudLabels(snapshot).join(' · ')}
+                </span>
+                {snapshot.chaseTimeLeftMs !== undefined && <span>追捕中 {(snapshot.chaseTimeLeftMs / 1000).toFixed(1)}s · 冲进右侧逃生艇！</span>}
+                {snapshot.prtsBoss?.active && <span role="status" className="m3-boss-text">
+                  PRTS // 底层核心 {BOSS_PHASES[snapshot.prtsBoss.phase]} {snapshot.prtsBoss.hp}/{snapshot.prtsBoss.maxHp}
+                </span>}
+                <span role="status" aria-live="polite" className="m3-story-text">
+                  {activeStory && `${activeStory.speakerCode} // ${activeStory.speakerName} · ${activeStory.text}`}
+                </span>
+                <span role="status" aria-live="assertive" className="m3-ability-text">
+                  {activeAbilityDef && [activeAbilityDef.badge, activeAbilityDef.title, activeAbilityDef.effect, ...activeAbilityDef.keys].join(' · ')}
+                </span>
               </div>
             )}
             {quickRecallActive && (
               <div className="m3-quick-recall" role="status" aria-live="polite">
                 <img src={portraitKaltsit} alt="" aria-hidden="true" className="m3-quick-recall__portrait" />
                 <span>凯尔希回收 #{run?.recallCount ?? 1} · 已拎回舱门入口</span>
-              </div>
-            )}
-            <div className="m3-location" aria-hidden="true">
-              <span className="m3-location__eyebrow">RHODES ISLAND // PRTS-M3</span>
-              <strong>{run?.sectionTitle ?? 'MED-01 · 医务室逃脱廊'}</strong>
-              <div className="m3-vitals">
-                <span className={`m3-hp ${hp <= 1 ? 'm3-hp--low' : ''}`}>
-                  <img src={itemSanityIcon} alt="" className="m3-vitals__icon" />
-                  <span className="m3-hp__pips">
-                    {Array.from({ length: maxHp }, (_, i) => (
-                      <i key={i} className={`m3-hp__pip ${i < hp ? 'm3-hp__pip--on' : ''}`} />
-                    ))}
-                  </span>
-                </span>
-                {shield > 0 && (
-                  <span className="m3-chip m3-chip--shield">
-                    <img src={itemDeviceIcon} alt="" className="m3-vitals__icon" />
-                    SHIELD ×{shield}
-                  </span>
-                )}
-                <span className="m3-chip m3-chip--lmd">
-                  <img src={itemLmdIcon} alt="" className="m3-vitals__icon" />
-                  {run?.lmd ?? 100}
-                </span>
-                <span className="m3-chip m3-chip--originite">
-                  <img src={itemOriginiteIcon} alt="" className="m3-vitals__icon" />
-                  {run?.originiteCount ?? 0}/{run?.totalOriginite ?? 8}
-                </span>
-              </div>
-              <div className="m3-location__meta">
-                <span className="m3-chip">RECALL {String(run?.recallCount ?? 0).padStart(2, '0')}</span>
-                {run?.hasDoubleJump && (
-                  <span className={`m3-chip m3-chip--boost ${activeAbilityDef?.id === 'double_jump' ? 'm3-just-unlocked' : ''}`}>
-                    二段跳 [Space]
-                  </span>
-                )}
-                {run?.hasDash && (
-                  <span className={`m3-chip m3-chip--dash ${dashReady ? 'm3-chip--ready' : ''} ${activeAbilityDef?.id === 'dash' ? 'm3-just-unlocked' : ''}`}>
-                    冲刺 [Shift/K/X] · {dashReady ? '就绪' : '充能'}
-                  </span>
-                )}
-                {run?.metThorns && (
-                  <span className={`m3-chip m3-chip--destreza ${activeAbilityDef?.id === 'destreza' ? 'm3-just-unlocked' : ''}`}>
-                    至高之术 · HP+1/无敌疾冲
-                  </span>
-                )}
-                {run?.hasWindBoots && <span className="m3-chip m3-chip--boots">磁力猫爪靴</span>}
-                {run?.hasClawAmp && <span className="m3-chip m3-chip--boots">晶爪+伤</span>}
-                {run?.hasClawReach && <span className="m3-chip m3-chip--boots">延伸刃</span>}
-                {run?.hasClawHaste && <span className="m3-chip m3-chip--boots">高频攻速</span>}
-                {windActive && <span className="m3-chip m3-chip--wind">WIND // 逆风</span>}
-              </div>
-            </div>
-            {activeStory && (
-              <div className={`m3-comms ${SPEAKER_CLASS[activeStory.speaker]}`} role="status" aria-live="polite">
-                {SPEAKER_PORTRAIT[activeStory.speaker] && (
-                  <img
-                    src={SPEAKER_PORTRAIT[activeStory.speaker]}
-                    alt=""
-                    aria-hidden="true"
-                    className="m3-comms__portrait"
-                  />
-                )}
-                <div className="m3-comms__body">
-                  <span className="m3-comms__tag">{activeStory.speakerCode} // {activeStory.speakerName}</span>
-                  <span className="m3-comms__text">{activeStory.text}</span>
-                </div>
-              </div>
-            )}
-            {activeAbilityDef && (
-              <div
-                key={abilityBanner!.at}
-                className={`m3-ability-banner m3-ability-banner--${activeAbilityDef.accent}`}
-                role="status"
-                aria-live="assertive"
-              >
-                <div className="m3-ability-banner__sheen" aria-hidden="true" />
-                {SPEAKER_PORTRAIT[activeAbilityDef.speaker] && (
-                  <div className="m3-ability-banner__portrait-wrap" aria-hidden="true">
-                    <img
-                      src={SPEAKER_PORTRAIT[activeAbilityDef.speaker]}
-                      alt=""
-                      className="m3-ability-banner__portrait"
-                    />
-                  </div>
-                )}
-                <div className="m3-ability-banner__body">
-                  <div className="m3-ability-banner__head">
-                    <span className="m3-ability-banner__badge">{activeAbilityDef.badge}</span>
-                    <span className="m3-ability-banner__code">{activeAbilityDef.code}</span>
-                  </div>
-                  <strong className="m3-ability-banner__title">{activeAbilityDef.title}</strong>
-                  <p className="m3-ability-banner__effect">{activeAbilityDef.effect}</p>
-                  <div className="m3-ability-banner__keys">
-                    {activeAbilityDef.keys.map((keyText) => (
-                      <span key={keyText} className="m3-ability-banner__key">{keyText}</span>
-                    ))}
-                  </div>
-                </div>
-                <span className="m3-ability-banner__bar" aria-hidden="true" />
               </div>
             )}
             {displayNotice && <p className="m3-notice" role="status">{displayNotice}</p>}
@@ -621,20 +464,20 @@ export default function M3RescuePage() {
                   <button type="button" className="m3-control m3-control--attack" disabled={!active} aria-label="猫爪攻击"
                     onPointerDown={(event) => press(event, 'attack')} onPointerUp={(event) => release(event, 'attack')}
                     onPointerCancel={(event) => release(event, 'attack')} onLostPointerCapture={(event) => release(event, 'attack')}>
-                    攻击 ⚔
+                    攻击
                   </button>
                   {run?.hasDash && (
                     <button type="button" className={`m3-control m3-control--dash ${dashReady ? '' : 'm3-control--cooling'} ${activeAbilityDef?.id === 'dash' ? 'm3-just-unlocked' : ''}`}
                       disabled={!active} aria-label="冲刺"
                       onPointerDown={(event) => press(event, 'dash')} onPointerUp={(event) => release(event, 'dash')}
                       onPointerCancel={(event) => release(event, 'dash')} onLostPointerCapture={(event) => release(event, 'dash')}>
-                      冲刺 ⚡
+                      冲刺
                     </button>
                   )}
                   <button type="button" className="m3-control m3-control--jump" disabled={!active} aria-label="跳跃"
                     onPointerDown={(event) => press(event, 'jump')} onPointerUp={(event) => release(event, 'jump')}
                     onPointerCancel={(event) => release(event, 'jump')} onLostPointerCapture={(event) => release(event, 'jump')}>
-                    跳跃 ↑
+                    跳跃
                   </button>
                 </div>
               </>
