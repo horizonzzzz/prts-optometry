@@ -10,7 +10,15 @@ export type ShopItemId =
   | 'claw_reach'
   | 'claw_haste';
 
-export type ShopItemIcon = 'sanity' | 'device' | 'orundum' | 'originite' | 'lmd';
+export type ShopItemIcon =
+  | 'sanity'
+  | 'shield_cap'
+  | 'prts_radar'
+  | 'wind_boots'
+  | 'claw_amp'
+  | 'claw_reach'
+  | 'claw_haste'
+  | 'armor_plate';
 
 export type ShopItemDef = Readonly<{
   id: ShopItemId;
@@ -29,34 +37,34 @@ export const SHOP_CATALOG: readonly ShopItemDef[] = [
   },
   {
     id: 'shield_capacitor', name: '护盾扩容电容', code: 'SHIELD-CAP',
-    desc: '护盾上限升至 3 并立刻补齐 2 层护盾，抵御突发撞击与意外伤害', price: 260, repeatable: false, icon: 'device',
+    desc: '护盾上限升至 3 并立刻补齐 2 层护盾，抵御突发撞击与意外伤害', price: 260, repeatable: false, icon: 'shield_cap',
   },
   {
     id: 'prts_radar', name: 'PRTS 舰内探矿芯片', code: 'PRTS-SCAN',
-    desc: '战术地图永久标出全舰已登记区域、源石与干员位置', price: 200, repeatable: false, icon: 'orundum',
+    desc: '战术地图永久标出全舰已登记区域、源石与干员位置', price: 200, repeatable: false, icon: 'prts_radar',
   },
   {
     id: 'wind_boots', name: '磁力防滑猫爪靴', code: 'MAG-PAWS',
-    desc: '跑速 +15%，高空逆风与输送带阻力减半，甲板疾驰更稳', price: 260, repeatable: false, icon: 'originite',
+    desc: '跑速 +15%，高空逆风与输送带阻力减半，甲板疾驰更稳', price: 260, repeatable: false, icon: 'wind_boots',
   },
   {
     id: 'claw_amp', name: '源石晶爪增幅器', code: 'CLAW-AMP',
-    desc: '猫爪挥击与下劈伤害 +1，普通敌人一击放倒，压制核心更快', price: 280, repeatable: false, icon: 'originite',
+    desc: '猫爪挥击与下劈伤害 +1，普通敌人一击放倒，压制核心更快', price: 280, repeatable: false, icon: 'claw_amp',
   },
   {
     id: 'claw_reach', name: '晶簇延伸刃', code: 'CLAW-EXT',
-    desc: '猫爪挥击与下劈范围与爪光同步扩大 45%，近身拼刀更安全', price: 260, repeatable: false, icon: 'device',
+    desc: '猫爪挥击与下劈范围与爪光同步扩大 45%，近身拼刀更安全', price: 260, repeatable: false, icon: 'claw_reach',
   },
   {
     id: 'claw_haste', name: '高频神经伺服', code: 'CLAW-SPD',
-    desc: '挥爪冷却间隔减半，高频连劈与弹反能量弹更跟手', price: 240, repeatable: false, icon: 'orundum',
+    desc: '挥爪冷却间隔减半，高频连劈与弹反能量弹更跟手', price: 240, repeatable: false, icon: 'claw_haste',
   },
 ];
 
 const EXTRA_LEGACY_ITEMS: Readonly<Partial<Record<ShopItemId, ShopItemDef>>> = {
   armor_plate: {
     id: 'armor_plate', name: '罗德岛防弹甲板', code: 'ARMOR-MK2',
-    desc: '最大生命永久 +1，并立刻回复 1 点生命', price: 250, repeatable: false, icon: 'device',
+    desc: '最大生命永久 +1，并立刻回复 1 点生命', price: 250, repeatable: false, icon: 'armor_plate',
   },
 };
 

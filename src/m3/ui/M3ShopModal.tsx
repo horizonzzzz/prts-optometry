@@ -8,20 +8,27 @@ import {
   type ShopItemId,
   type ShopPurchaseResult,
 } from '../core/shop';
-import itemDeviceIcon from '../../../assets/m3/item-device.png?inline';
 import itemLmdIcon from '../../../assets/m3/item-lmd.png?inline';
-import itemOriginiteIcon from '../../../assets/m3/item-originite.png?inline';
-import itemOrundumIcon from '../../../assets/m3/item-orundum.png?inline';
-import itemSanityIcon from '../../../assets/m3/item-sanity.png?inline';
+import shopArmorPlateIcon from '../../../assets/m3/shop-armor-plate.png?inline';
+import shopClawAmpIcon from '../../../assets/m3/shop-claw-amp.png?inline';
+import shopClawHasteIcon from '../../../assets/m3/shop-claw-haste.png?inline';
+import shopClawReachIcon from '../../../assets/m3/shop-claw-reach.png?inline';
+import shopPrtsRadarIcon from '../../../assets/m3/shop-prts-radar.png?inline';
+import shopSanityIcon from '../../../assets/m3/shop-sanity.png?inline';
+import shopShieldCapIcon from '../../../assets/m3/shop-shield-cap.png?inline';
+import shopWindBootsIcon from '../../../assets/m3/shop-wind-boots.png?inline';
 import portraitClosure from '../../../assets/m3/portrait-closure.png?inline';
 import portraitMon3tr from '../../../assets/m3/portrait-mon3tr.png?inline';
 
 const ITEM_ICONS: Readonly<Record<ShopItemIcon, string>> = {
-  sanity: itemSanityIcon,
-  device: itemDeviceIcon,
-  orundum: itemOrundumIcon,
-  originite: itemOriginiteIcon,
-  lmd: itemLmdIcon,
+  sanity: shopSanityIcon,
+  shield_cap: shopShieldCapIcon,
+  prts_radar: shopPrtsRadarIcon,
+  wind_boots: shopWindBootsIcon,
+  claw_amp: shopClawAmpIcon,
+  claw_reach: shopClawReachIcon,
+  claw_haste: shopClawHasteIcon,
+  armor_plate: shopArmorPlateIcon,
 };
 
 export type M3ShopModalProps = Readonly<{

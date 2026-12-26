@@ -1670,23 +1670,24 @@ describe('M3 closure shop', () => {
       id: 'emergency_potion', code: 'SANITY-MAX', price: 120, repeatable: true, icon: 'sanity',
     });
     expect(getShopItem('shield_capacitor')).toMatchObject({
-      code: 'SHIELD-CAP', price: 260, repeatable: false, icon: 'device',
+      code: 'SHIELD-CAP', price: 260, repeatable: false, icon: 'shield_cap',
     });
     expect(getShopItem('prts_radar')).toMatchObject({
-      code: 'PRTS-SCAN', price: 200, repeatable: false, icon: 'orundum',
+      code: 'PRTS-SCAN', price: 200, repeatable: false, icon: 'prts_radar',
     });
     expect(getShopItem('wind_boots')).toMatchObject({
-      code: 'MAG-PAWS', price: 260, repeatable: false, icon: 'originite',
+      code: 'MAG-PAWS', price: 260, repeatable: false, icon: 'wind_boots',
     });
     expect(getShopItem('claw_amp')).toMatchObject({
-      code: 'CLAW-AMP', price: 280, repeatable: false, icon: 'originite',
+      code: 'CLAW-AMP', price: 280, repeatable: false, icon: 'claw_amp',
     });
     expect(getShopItem('claw_reach')).toMatchObject({
-      code: 'CLAW-EXT', price: 260, repeatable: false, icon: 'device',
+      code: 'CLAW-EXT', price: 260, repeatable: false, icon: 'claw_reach',
     });
     expect(getShopItem('claw_haste')).toMatchObject({
-      code: 'CLAW-SPD', price: 240, repeatable: false, icon: 'orundum',
+      code: 'CLAW-SPD', price: 240, repeatable: false, icon: 'claw_haste',
     });
+    expect(new Set(SHOP_CATALOG.map((item) => item.icon)).size).toBe(SHOP_CATALOG.length);
     const permanentTotal = SHOP_CATALOG.filter((i) => !i.repeatable).reduce((sum, i) => sum + i.price, 0);
     expect(permanentTotal).toBe(1500);
 

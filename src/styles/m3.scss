@@ -559,10 +559,13 @@
   clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
 }
 .m3-shop-card--owned { border-left-color: var(--m3-green); opacity: .78; }
-.m3-shop-card__top { display: flex; align-items: center; gap: 8px; }
+.m3-shop-card__top { display: flex; align-items: center; gap: 10px; }
 .m3-shop-card__icon {
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
+  padding: 2px;
+  border: 1px solid #2b3742;
+  background: radial-gradient(circle at 50% 45%, #162230, #091018);
   object-fit: contain;
   image-rendering: pixelated;
   flex: none;

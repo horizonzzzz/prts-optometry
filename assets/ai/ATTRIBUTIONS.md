@@ -42,5 +42,13 @@
 | `assets/m3/item-originite.png` | PRTS Wiki `道具_至纯源石.png` (`https://media.prts.wiki/8/8a/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
 | `assets/m3/item-lmd.png` | PRTS Wiki `道具_龙门币.png` | 鹰角网络官方游戏素材（半像素化，非商用二创） | 2026-12-26 |
 | `assets/m3/item-orundum.png` | PRTS Wiki `道具_合成玉.png` | 鹰角网络官方游戏素材（半像素化，非商用二创） | 2026-12-26 |
+| `assets/m3/shop-sanity.png` | PRTS Wiki `道具_应急理智顶液.png` (`https://media.prts.wiki/4/47/...`) | 鹰角网络官方游戏素材（48×48 64色半像素化，商店「绝不长腿的真理智液」，非商用二创） | 2026-12-26 |
+| `assets/m3/shop-shield-cap.png` | PRTS Wiki `收藏品_176.png`（虚空发生器，`https://media.prts.wiki/...`） | 鹰角网络官方集成战略收藏品素材（48×48 64色半像素化，商店「护盾扩容电容」，非商用二创） | 2026-12-26 |
+| `assets/m3/shop-prts-radar.png` | PRTS Wiki `收藏品_9.png`（全息粉粉沙盒） | 鹰角网络官方集成战略收藏品素材（48×48 64色半像素化，商店「PRTS 舰内探矿芯片」，非商用二创） | 2026-12-26 |
+| `assets/m3/shop-wind-boots.png` | PRTS Wiki `收藏品_173.png`（立体投影仪） | 鹰角网络官方集成战略收藏品素材（48×48 64色半像素化，商店「磁力防滑猫爪靴」，非商用二创） | 2026-12-26 |
+| `assets/m3/shop-claw-amp.png` | PRTS Wiki `道具_双极纳米片.png` | 鹰角网络官方游戏材料素材（48×48 64色半像素化，商店「源石晶爪增幅器」，非商用二创） | 2026-12-26 |
+| `assets/m3/shop-claw-reach.png` | PRTS Wiki `道具_D32钢.png` | 鹰角网络官方游戏材料素材（48×48 64色半像素化，商店「晶簇延伸刃」，非商用二创） | 2026-12-26 |
+| `assets/m3/shop-claw-haste.png` | PRTS Wiki `收藏品_167.png`（倒转的怀表） | 鹰角网络官方集成战略收藏品素材（48×48 64色半像素化，商店「高频神经伺服」，非商用二创） | 2026-12-26 |
+| `assets/m3/shop-armor-plate.png` | PRTS Wiki `收藏品_69.png`（防割断纤维背心） | 鹰角网络官方集成战略收藏品素材（48×48 64色半像素化，预留「罗德岛防弹甲板」，非商用二创） | 2026-12-26 |
 | `assets/m3/enemies-sheet.png` | PRTS Wiki `头像_敌人_源石虫.png` / `源石虫·β.png` / `高能源石虫.png` / `高能源石虫·α.png` / `立绘_可露希尔_1.png`（原版机械蝙蝠无人机） | 鹰角网络官方游戏素材（GrabCut 抠图 + 半像素量化 + 1px 描边，48×32×16 帧，非商用二创） | 2026-12-26 |
 | `assets/m3/mimics-sheet.png` | PRTS Wiki `道具_带框_罗德岛补给箱.png` + `道具_至纯源石.png` / `道具_应急理智顶液.png` / `Char_376_therex_echoesofterra.png`（THRM-EX Q 版） + Blender 5.3.1 (3D 工业机械蜘蛛足与机械小跑靴) | 鹰角网络官方游戏素材（去框半像素化 + 补给箱掀盖箱缝红眼/Blender 3D 机械节肢/理智液机械小跑靴/THRM-EX 推进尾焰，48×48×12 帧，非商用二创） | 2026-12-26 |
