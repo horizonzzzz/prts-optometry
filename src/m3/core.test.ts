@@ -5,9 +5,12 @@ import { createFixedLoop } from './core/loop';
 import { createMovement, decideMovement, type MovementOptions } from './core/movement';
 import {
   activateCheckpoint,
+  activateRoomCheckpoint,
   applyDamage,
   collectOriginite,
+  collectOriginiteById,
   createRun,
+  enterRoom,
   finishStep,
   grantShield,
   healOrShield,
@@ -22,7 +25,14 @@ import {
 import { RULES } from './core/rules';
 import { createStoryFeed, getActiveStoryLine, STORY_TRIGGERS, triggerStory, type StoryTriggerKey } from './core/story';
 import { DECK_LEVEL, DECK_ROWS, DECK_SECTIONS } from './world/deckLevel';
-import { overlaps, parseLevel, type Rect } from './world/level';
+import { overlaps, parseLevel, parseRoom, type Rect, type RoomLevel } from './world/level';
+import {
+  INITIAL_ROOM_ID,
+  TOTAL_ORIGINITE_COUNT,
+  WORLD_ROOMS,
+  WORLD_ROOM_LIST,
+  type RoomId,
+} from './world/worldMap';
 import { SANDBOX, SANDBOX_ROWS } from './world/sandbox';
 
 const idle: InputFrame = {
@@ -264,10 +274,15 @@ describe('M3 input and run state', () => {
       metClosure: false,
       hitFakeGoal: false,
       originiteCount: 0,
-      totalOriginite: 3,
+      totalOriginite: 6,
       checkpointIndex: -1,
       zoneIndex: 0,
-      sectionTitle: 'INTERIOR-01 · 舰体舱廊',
+      sectionTitle: 'MED-01 · 医务室逃脱廊',
+      currentRoomId: 'med_corridor',
+      visitedRooms: ['med_corridor'],
+      collectedOriginiteIds: [],
+      visitedGreenhouse: false,
+      visitedTraining: false,
     });
     expect(finishStep(createRun(), false, true).status).toBe('complete');
   });
@@ -288,11 +303,17 @@ describe('M3 damage, pickups and progression', () => {
       metClosure: false,
       hitFakeGoal: false,
       originiteCount: 0,
-      totalOriginite: 3,
+      totalOriginite: 6,
       checkpointIndex: -1,
       zoneIndex: 0,
-      sectionTitle: 'INTERIOR-01 · 舰体舱廊',
+      sectionTitle: 'MED-01 · 医务室逃脱廊',
+      currentRoomId: 'med_corridor',
+      visitedRooms: ['med_corridor'],
+      collectedOriginiteIds: [],
+      visitedGreenhouse: false,
+      visitedTraining: false,
     });
+    expect(TOTAL_ORIGINITE_COUNT).toBe(6);
     expect(createRun(5).totalOriginite).toBe(5);
   });
   it('absorbs damage with shield first, then loses hp and recalls at zero', () => {
@@ -650,18 +671,24 @@ describe('M3 cat animation state', () => {
 describe('M3 story feed', () => {
   const keys = Object.keys(STORY_TRIGGERS) as StoryTriggerKey[];
 
-  it('provides Chinese lines for every trigger including Closure and new events', () => {
+  it('provides concise Chinese lines for every trigger including Greenhouse and Training', () => {
     expect(keys).toEqual(expect.arrayContaining([
       'start', 'elysium_near', 'elysium_rescue', 'thorns_cameo', 'decoy_trap', 'goal_doctor',
       'invisible_trap', 'checkpoint', 'closure_near', 'closure_gift', 'falling_trap',
       'sunlit_deck', 'fake_doctor', 'originite_pickup', 'sanity_pickup',
+      'greenhouse_enter', 'training_enter',
     ]));
-    expect(keys).toHaveLength(15);
+    expect(keys).toHaveLength(17);
     for (const key of keys) {
-      expect(STORY_TRIGGERS[key].length).toBeGreaterThan(0);
-      for (const line of STORY_TRIGGERS[key]) {
+      const lines = STORY_TRIGGERS[key];
+      expect(lines.length).toBeGreaterThan(0);
+      if (key === 'fake_doctor' || key === 'goal_doctor') expect(lines).toHaveLength(2);
+      else expect(lines).toHaveLength(1);
+      for (const line of lines) {
         expect(line.text).toMatch(/[\u4e00-\u9fff]/);
-        expect(line.durationMs).toBeGreaterThan(0);
+        expect(line.text.length).toBeLessThanOrEqual(26);
+        expect(line.durationMs).toBeGreaterThanOrEqual(2000);
+        expect(line.durationMs).toBeLessThanOrEqual(2800);
         expect(line.speakerName.length).toBeGreaterThan(0);
         expect(line.speakerCode.length).toBeGreaterThan(0);
       }
@@ -669,8 +696,10 @@ describe('M3 story feed', () => {
     expect(STORY_TRIGGERS.closure_gift[0]).toMatchObject({
       speaker: 'closure', speakerName: '可露希尔', speakerCode: 'CLOSURE',
     });
-    expect(STORY_TRIGGERS.closure_gift[0].text).toContain('冲刺推进器');
-    expect(STORY_TRIGGERS.fake_doctor[0].text).toContain('纸板立牌');
+    expect(STORY_TRIGGERS.closure_gift[0].text).toContain('冲刺器');
+    expect(STORY_TRIGGERS.fake_doctor[0].text).toContain('等身立牌');
+    expect(STORY_TRIGGERS.goal_doctor[0].speaker).toBe('doctor');
+    expect(STORY_TRIGGERS.goal_doctor[1].speaker).toBe('kaltsit');
   });
 
   it('dedupes triggers per run and schedules sequential lines', () => {
@@ -681,12 +710,12 @@ describe('M3 story feed', () => {
     expect(getActiveStoryLine(feed, 999)).toBeUndefined();
     expect(getActiveStoryLine(feed, 1000)?.id).toBe('start-1');
     const startEnd = STORY_TRIGGERS.start[0].durationMs;
-    expect(getActiveStoryLine(feed, 1000 + startEnd)?.id).toBe('start-2');
+    expect(getActiveStoryLine(feed, 1000 + startEnd)).toBeUndefined();
     expect(triggerStory(feed, 'start', 5000)).toBe(feed);
 
     const total = STORY_TRIGGERS.start.reduce((sum, line) => sum + line.durationMs, 0);
     const next = triggerStory(feed, 'elysium_near', 1000);
-    expect(next.entries[2].startsAt).toBe(1000 + total);
+    expect(next.entries[1].startsAt).toBe(1000 + total);
     expect(getActiveStoryLine(next, 1000 + total)?.id).toBe('elysium-near-1');
     expect(triggerStory(createStoryFeed(), 'start', 0).triggered).toEqual(['start']);
   });
@@ -696,5 +725,388 @@ describe('M3 story feed', () => {
     const total = STORY_TRIGGERS.thorns_cameo.reduce((sum, line) => sum + line.durationMs, 0);
     expect(getActiveStoryLine(feed, total - 1)).toBeDefined();
     expect(getActiveStoryLine(feed, total)).toBeUndefined();
+  });
+});
+
+describe('M3 nine-room interconnected world', () => {
+  const roomList = WORLD_ROOM_LIST;
+  const bodyOf = (spawn: Readonly<{ x: number; y: number }>): Rect => ({
+    x: spawn.x, y: spawn.y, width: RULES.bodyWidth, height: RULES.bodyHeight,
+  });
+  const separated = (a: Rect, b: Rect, gap = 16): boolean => (
+    a.x + a.width <= b.x - gap
+    || b.x + b.width <= a.x - gap
+    || a.y + a.height <= b.y - gap
+    || b.y + b.height <= a.y - gap
+  );
+  const supportedBelow = (level: RoomLevel, body: Rect): boolean => {
+    const feet = body.y + body.height;
+    return [...level.solids, ...level.platforms].some((surface) => (
+      surface.x < body.x + body.width
+      && surface.x + surface.width > body.x
+      && surface.y >= feet - 0.01
+      && surface.y <= feet + 48
+    ));
+  };
+
+  it('parses all nine rooms with exact metadata and global marker totals', () => {
+    expect(roomList).toHaveLength(9);
+    expect(roomList.map((room) => room.id)).toEqual([
+      'med_corridor', 'central_hub', 'signal_shaft', 'lower_cargo', 'closure_workshop',
+      'greenhouse', 'training_room', 'sunlit_west', 'sunlit_bow',
+    ]);
+    for (const room of roomList) {
+      expect(WORLD_ROOMS[room.id]).toBe(room);
+      expect(room.level.height).toBe(RULES.height);
+      const cols = room.level.width / RULES.tile;
+      expect(cols).toBeGreaterThanOrEqual(72);
+      expect(cols).toBeLessThanOrEqual(108);
+      expect(room.level.width % RULES.tile).toBe(0);
+    }
+    expect(WORLD_ROOMS.med_corridor).toMatchObject({
+      title: 'MED-01 · 医务室逃脱廊', shortLabel: '医务室', theme: 'interior',
+      gridX: 0, gridY: 2, gridW: 2, gridH: 1,
+    });
+    expect(WORLD_ROOMS.central_hub).toMatchObject({
+      title: 'HUB-02 · 舰体中层枢纽', shortLabel: '主枢纽', theme: 'interior',
+      gridX: 2, gridY: 1, gridW: 2, gridH: 2,
+    });
+    expect(WORLD_ROOMS.signal_shaft).toMatchObject({
+      title: 'SIGNAL-03 · 外廊信号桁架', shortLabel: '信号桁架', theme: 'hangar',
+      gridX: 4, gridY: 2, gridW: 2, gridH: 1,
+    });
+    expect(WORLD_ROOMS.lower_cargo).toMatchObject({
+      title: 'CARGO-04 · 底层动力货舱', shortLabel: '底层货舱', theme: 'cargo',
+      gridX: 2, gridY: 3, gridW: 2, gridH: 1,
+    });
+    expect(WORLD_ROOMS.closure_workshop).toMatchObject({
+      title: 'WORKSHOP-05 · 可露希尔工坊', shortLabel: '可露希尔工坊', theme: 'workshop',
+      gridX: 4, gridY: 3, gridW: 2, gridH: 1,
+    });
+    expect(WORLD_ROOMS.greenhouse).toMatchObject({
+      title: 'BIO-06 · 生态植物温室', shortLabel: '植物温室', theme: 'greenhouse',
+      gridX: 0, gridY: 1, gridW: 2, gridH: 1, enterStory: 'greenhouse_enter', hasWind: false,
+    });
+    expect(WORLD_ROOMS.training_room).toMatchObject({
+      title: 'TRAIN-07 · 舰桥训练中枢', shortLabel: '训练中枢', theme: 'training',
+      gridX: 4, gridY: 1, gridW: 2, gridH: 1, enterStory: 'training_enter', hasWind: false,
+    });
+    expect(WORLD_ROOMS.sunlit_west).toMatchObject({
+      title: 'UPPERDECK-08 · 露天阳光甲板', shortLabel: '阳光甲板', theme: 'sunlit',
+      gridX: 2, gridY: 0, gridW: 2, gridH: 1, enterStory: 'sunlit_deck', hasWind: true,
+    });
+    expect(WORLD_ROOMS.sunlit_bow).toMatchObject({
+      title: 'BOW-09 · 舰首晴空吊臂', shortLabel: '舰首吊臂', theme: 'sunlit',
+      gridX: 4, gridY: 0, gridW: 2, gridH: 1, hasWind: true,
+    });
+
+    const levels = roomList.map((room) => room.level);
+    const count = (pick: (level: RoomLevel) => number) => levels.reduce((sum, level) => sum + pick(level), 0);
+    expect(count((level) => (level.spawn ? 1 : 0))).toBe(1);
+    expect(count((level) => (level.goal ? 1 : 0))).toBe(1);
+    expect(count((level) => (level.elysium ? 1 : 0))).toBe(1);
+    expect(count((level) => (level.thorns ? 1 : 0))).toBe(1);
+    expect(count((level) => (level.closure ? 1 : 0))).toBe(1);
+    expect(count((level) => (level.fakeGoal ? 1 : 0))).toBe(1);
+    expect(count((level) => level.checkpoints.length)).toBe(3);
+    expect(count((level) => level.originitePickups.length)).toBe(6);
+    expect(TOTAL_ORIGINITE_COUNT).toBe(6);
+    expect(WORLD_ROOMS.med_corridor.level.spawn).toBeDefined();
+    expect(WORLD_ROOMS.sunlit_bow.level.goal).toBeDefined();
+    expect(WORLD_ROOMS.signal_shaft.level.elysium).toBeDefined();
+    expect(WORLD_ROOMS.training_room.level.thorns).toBeDefined();
+    expect(WORLD_ROOMS.closure_workshop.level.closure).toBeDefined();
+    expect(WORLD_ROOMS.sunlit_west.level.fakeGoal).toBeDefined();
+    expect(roomList.filter((room) => room.hasWind).map((room) => room.id).sort())
+      .toEqual(['sunlit_bow', 'sunlit_west']);
+    expect(INITIAL_ROOM_ID).toBe('med_corridor');
+  });
+
+  it('keeps minimap grid cells inside 6×4, non-overlapping and aligned with every exit', () => {
+    for (const room of roomList) {
+      expect(room.gridX).toBeGreaterThanOrEqual(0);
+      expect(room.gridY).toBeGreaterThanOrEqual(0);
+      expect(room.gridX + room.gridW).toBeLessThanOrEqual(6);
+      expect(room.gridY + room.gridH).toBeLessThanOrEqual(4);
+      for (const other of roomList) {
+        if (other === room) continue;
+        const overlapX = room.gridX < other.gridX + other.gridW && room.gridX + room.gridW > other.gridX;
+        const overlapY = room.gridY < other.gridY + other.gridH && room.gridY + room.gridH > other.gridY;
+        expect(overlapX && overlapY).toBe(false);
+      }
+      for (const exit of room.exits) {
+        const target = WORLD_ROOMS[exit.targetRoom];
+        if (exit.side === 'left') expect(target.gridX + target.gridW).toBe(room.gridX);
+        if (exit.side === 'right') expect(target.gridX).toBe(room.gridX + room.gridW);
+        if (exit.side === 'top') expect(target.gridY + target.gridH).toBe(room.gridY);
+        if (exit.side === 'bottom') expect(target.gridY).toBe(room.gridY + room.gridH);
+      }
+    }
+  });
+
+  it('keeps the world connected from the first room and able to return to the hub', () => {
+    const neighbors = new Map<RoomId, Set<RoomId>>();
+    for (const room of roomList) neighbors.set(room.id, new Set());
+    for (const room of roomList) {
+      for (const exit of room.exits) {
+        expect(WORLD_ROOMS[exit.targetRoom]).toBeDefined();
+        neighbors.get(room.id)!.add(exit.targetRoom);
+      }
+    }
+    const reachableFrom = (start: RoomId): Set<RoomId> => {
+      const seen = new Set<RoomId>([start]);
+      const queue: RoomId[] = [start];
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        for (const next of neighbors.get(current) ?? []) {
+          if (seen.has(next)) continue;
+          seen.add(next);
+          queue.push(next);
+        }
+      }
+      return seen;
+    };
+    const fromStart = reachableFrom(INITIAL_ROOM_ID);
+    for (const room of roomList) expect(fromStart.has(room.id)).toBe(true);
+    for (const room of roomList) expect(reachableFrom(room.id).has('central_hub')).toBe(true);
+    for (const room of roomList) {
+      if (room.id === 'central_hub') continue;
+      expect(neighbors.get(room.id)!.size).toBeGreaterThan(0);
+    }
+  });
+
+  it('guarantees safe target spawns and unblocked edge zones for every exit', () => {
+    for (const room of roomList) {
+      for (const exit of room.exits) {
+        const target = WORLD_ROOMS[exit.targetRoom];
+        expect(target).toBeDefined();
+        const spawn = bodyOf(exit.targetSpawn);
+        expect(spawn.x).toBeGreaterThanOrEqual(0);
+        expect(spawn.y).toBeGreaterThanOrEqual(0);
+        expect(spawn.x + spawn.width).toBeLessThanOrEqual(target.level.width);
+        expect(spawn.y + spawn.height).toBeLessThanOrEqual(target.level.height);
+        expect(target.level.solids.some((solid) => overlaps(spawn, solid))).toBe(false);
+        expect(target.level.hazards.some((hazard) => overlaps(spawn, hazard))).toBe(false);
+        for (const targetExit of target.exits) {
+          expect(overlaps(spawn, targetExit.zone)).toBe(false);
+          expect(separated(spawn, targetExit.zone, 16)).toBe(true);
+        }
+        expect(supportedBelow(target.level, spawn)).toBe(true);
+        expect(room.level.solids.some((solid) => overlaps(solid, exit.zone))).toBe(false);
+
+        const zone = exit.zone;
+        expect(zone.x).toBeGreaterThanOrEqual(0);
+        expect(zone.y).toBeGreaterThanOrEqual(0);
+        expect(zone.x + zone.width).toBeLessThanOrEqual(room.level.width);
+        expect(zone.y + zone.height).toBeLessThanOrEqual(room.level.height);
+        if (exit.side === 'left') {
+          expect(zone.x).toBe(0);
+          expect(zone.width).toBe(16);
+        } else if (exit.side === 'right') {
+          expect(zone.x).toBe(room.level.width - 16);
+          expect(zone.width).toBe(16);
+        } else if (exit.side === 'top') {
+          expect(zone.y).toBe(0);
+          expect(zone.height).toBe(20);
+        } else {
+          expect(zone.y).toBe(RULES.height - 22);
+          expect(zone.height).toBe(22);
+        }
+      }
+    }
+  });
+
+  it('provides reachable landing surfaces below every top exit and keeps sunlit bottom rows empty', () => {
+    const singleRise = maxRise(simulateJump());
+    for (const room of roomList) {
+      for (const exit of room.exits) {
+        if (exit.side !== 'top') continue;
+        const zone = exit.zone;
+        const landing = [...room.level.solids, ...room.level.platforms].find((surface) => (
+          surface.x < zone.x + zone.width
+          && surface.x + surface.width > zone.x
+          && surface.y > zone.y + zone.height
+          && surface.y - RULES.bodyHeight - singleRise <= zone.y + zone.height
+        ));
+        expect(landing).toBeDefined();
+      }
+    }
+    for (const id of ['sunlit_west', 'sunlit_bow'] as const) {
+      const level = WORLD_ROOMS[id].level;
+      const bottomRow: Rect = { x: 0, y: 26 * RULES.tile, width: level.width, height: RULES.tile };
+      expect(level.solids.some((solid) => overlaps(solid, bottomRow))).toBe(false);
+      expect(level.hazards.some((hazard) => overlaps(hazard, bottomRow))).toBe(false);
+    }
+  });
+
+  it('validates parseRoom shapes, optional markers, checkpoint sorting and spawn overlap', () => {
+    const noMarkers = SANDBOX_ROWS.map((row) => row.replace('S', '.').replace('G', '.'));
+    const bare = parseRoom(noMarkers);
+    expect(bare.spawn).toBeUndefined();
+    expect(bare.goal).toBeUndefined();
+    expect(bare.width).toBe(RULES.width);
+    expect(() => parseRoom(SANDBOX_ROWS.slice(1))).toThrow('48 × 27');
+    expect(() => parseRoom(SANDBOX_ROWS.map((row) => row.slice(1)))).toThrow('48 × 27');
+    const badChar = [...SANDBOX_ROWS] as string[];
+    badChar[0] = `X${badChar[0].slice(1)}`;
+    expect(() => parseRoom(badChar)).toThrow('未实现');
+
+    const emptyRows = Array.from({ length: 27 }, () => '.'.repeat(48));
+    const checkpointRows = emptyRows.map((row, index) => (
+      index === 23 ? `${'.'.repeat(5)}K${'.'.repeat(24)}K${'.'.repeat(17)}` : row
+    ));
+    const sorted = parseRoom(checkpointRows);
+    expect(sorted.checkpoints.map((checkpoint) => checkpoint.x)).toEqual([5 * RULES.tile, 30 * RULES.tile]);
+
+    const overlapRows = emptyRows.map((row, index) => (
+      index === 23 ? `${'.'.repeat(5)}S#${row.slice(7)}` : row
+    ));
+    expect(() => parseRoom(overlapRows)).toThrow('出生点');
+  });
+});
+
+describe('M3 multi-room run progress', () => {
+  it('tracks room entry, visit flags and zone metadata without duplicates', () => {
+    const start = enterRoom(createRun(), 'med_corridor', 'MED-01 · 医务室逃脱廊', 0);
+    expect(createRun().currentRoomId).toBe('med_corridor');
+    expect(start.visitedRooms).toEqual(['med_corridor']);
+    const hub = enterRoom(start, 'central_hub', 'HUB-02 · 舰体中层枢纽', 0);
+    expect(hub).toMatchObject({
+      currentRoomId: 'central_hub', sectionTitle: 'HUB-02 · 舰体中层枢纽', zoneIndex: 0,
+      visitedRooms: ['med_corridor', 'central_hub'],
+    });
+    expect(enterRoom(hub, 'central_hub', 'HUB-02 · 舰体中层枢纽', 0)).toBe(hub);
+    const back = enterRoom(hub, 'med_corridor', 'MED-01 · 医务室逃脱廊', 0);
+    expect(back.visitedRooms).toEqual(['med_corridor', 'central_hub']);
+    const greenhouse = enterRoom(back, 'greenhouse', 'BIO-06 · 生态植物温室', 1);
+    expect(greenhouse.visitedRooms).toEqual(['med_corridor', 'central_hub', 'greenhouse']);
+    expect(greenhouse.visitedGreenhouse).toBe(true);
+    expect(greenhouse.visitedTraining).toBe(false);
+    const training = enterRoom(greenhouse, 'training_room', 'TRAIN-07 · 舰桥训练中枢', 2);
+    expect(training).toMatchObject({
+      currentRoomId: 'training_room', zoneIndex: 2,
+      visitedGreenhouse: true, visitedTraining: true,
+    });
+    expect(training.visitedRooms).toEqual(['med_corridor', 'central_hub', 'greenhouse', 'training_room']);
+  });
+
+  it('collects each originite by room-qualified id once and keeps the count in sync', () => {
+    const base = createRun();
+    const first = collectOriginiteById(base, 'med_corridor:0');
+    expect(first).toMatchObject({ originiteCount: 1, collectedOriginiteIds: ['med_corridor:0'] });
+    expect(collectOriginiteById(first, 'med_corridor:0')).toBe(first);
+    const second = collectOriginiteById(first, 'greenhouse:0');
+    expect(second).toMatchObject({ originiteCount: 2, collectedOriginiteIds: ['med_corridor:0', 'greenhouse:0'] });
+    expect(second.totalOriginite).toBe(6);
+    expect(second.originiteCount).toBe(second.collectedOriginiteIds.length);
+    expect(collectOriginiteById(collectOriginiteById(second, 'training_room:0'), 'training_room:0').originiteCount).toBe(3);
+  });
+
+  it('records checkpoint room and position and allows switching checkpoints', () => {
+    const base = createRun();
+    const lower = activateRoomCheckpoint(base, 1, 'lower_cargo', { x: 240, y: 358 });
+    expect(lower).toMatchObject({
+      checkpointIndex: 1,
+      checkpointRoomId: 'lower_cargo', checkpointPos: { x: 240, y: 358 },
+    });
+    expect(activateRoomCheckpoint(lower, 1, 'lower_cargo', { x: 240, y: 358 })).toBe(lower);
+    const hub = activateRoomCheckpoint(
+      enterRoom(lower, 'central_hub', 'HUB-02 · 舰体中层枢纽', 0),
+      0,
+      'central_hub',
+      { x: 640, y: 228 },
+    );
+    expect(hub).toMatchObject({
+      checkpointIndex: 0, checkpointRoomId: 'central_hub', checkpointPos: { x: 640, y: 228 },
+    });
+    expect(lower).toMatchObject({ checkpointIndex: 1, checkpointRoomId: 'lower_cargo' });
+    const kept = retryRun(enterRoom(hub, 'sunlit_west', 'UPPERDECK-08 · 露天阳光甲板', 2));
+    expect(kept).toMatchObject({
+      checkpointRoomId: 'central_hub', checkpointPos: { x: 640, y: 228 },
+      currentRoomId: 'sunlit_west', visitedRooms: ['med_corridor', 'central_hub', 'sunlit_west'],
+    });
+  });
+});
+
+describe('M3 world physical reachability', () => {
+  const wind = -RULES.windForce * 60;
+
+  it('covers single-jump tutorial beats while locking high shortcuts behind double jump', () => {
+    const single = simulateJump();
+    const singleRise = maxRise(single);
+    expect(singleRise).toBeGreaterThan(5 * RULES.tile);
+    expect(singleRise).toBeLessThan(6 * RULES.tile);
+
+    // 医务室教学坑为 2 格宽，单跳稳过。
+    expect(travelAtRise(single, 0)).toBeGreaterThan(2 * RULES.tile + RULES.bodyWidth);
+    // 医务室源石高台距地面 8 格，单跳够不到，二段跳可达。
+    const shelfRise = 8 * RULES.tile;
+    expect(singleRise).toBeLessThan(shelfRise);
+    const doubleJump = maxRise(simulateJump({ hasDoubleJump: true, secondJumpAt: 18 }));
+    expect(doubleJump).toBeGreaterThan(shelfRise);
+    expect(doubleJump).toBeGreaterThan(8 * RULES.tile);
+    // 底层货舱源石高台 7 格，单跳失败，二段跳可达。
+    expect(singleRise).toBeLessThan(7 * RULES.tile);
+    expect(doubleJump).toBeGreaterThan(7 * RULES.tile);
+  });
+
+  it('clears the signal invisible-block pit with a short hop and bonks a full jump', () => {
+    const signal = WORLD_ROOMS.signal_shaft.level;
+    const invisible = signal.invisibles[0];
+    expect(invisible).toBeDefined();
+    const standingHeadTop = 24 * RULES.tile - RULES.bodyHeight;
+    const clearanceToBlock = standingHeadTop - (invisible.y + invisible.height);
+    const singleShort = simulateJump({ hold1: 1 });
+    expect(clearanceToBlock).toBeGreaterThan(4 * RULES.tile);
+    expect(maxRise(singleShort)).toBeLessThan(clearanceToBlock);
+    expect(maxRise(simulateJump())).toBeGreaterThan(clearanceToBlock);
+    expect(travelAtRise(singleShort, 0)).toBeGreaterThan(3 * RULES.tile + RULES.bodyWidth);
+    const sunlitInvisible = WORLD_ROOMS.sunlit_west.level.invisibles[0];
+    expect(sunlitInvisible).toBeDefined();
+    const windShort = simulateJump({ hold1: 1, windVx: wind });
+    expect(travelAtRise(windShort, 0)).toBeGreaterThan(3 * RULES.tile);
+  });
+
+  it('needs double jump plus dash to reach the hub high ledges and center airlock', () => {
+    const ledgeRise = 8 * RULES.tile;
+    expect(maxRise(simulateJump())).toBeLessThan(ledgeRise);
+    const dj = simulateJump({ hasDoubleJump: true, secondJumpAt: 18 });
+    expect(maxRise(dj)).toBeGreaterThan(ledgeRise);
+
+    const ledgeToCenterGap = 15 * RULES.tile;
+    const singleAt32 = travelAtRise(simulateJump(), 2 * RULES.tile);
+    const djAt32 = travelAtRise(dj, 2 * RULES.tile);
+    const dashAt32 = travelAtRise(
+      simulateJump({ hasDoubleJump: true, secondJumpAt: 18, hasDash: true, dashAt: 36 }),
+      2 * RULES.tile,
+    );
+    expect(singleAt32).toBeLessThan(ledgeToCenterGap + RULES.bodyWidth);
+    expect(djAt32).toBeLessThan(ledgeToCenterGap + RULES.bodyWidth);
+    expect(dashAt32).toBeGreaterThan(ledgeToCenterGap + RULES.bodyWidth);
+
+    const dash = simulateJump({ hasDoubleJump: true, secondJumpAt: 18, hasDash: true, dashAt: 36 });
+    expect(travelAtRise(dash, 0)).toBeGreaterThan(7 * RULES.tile + RULES.bodyWidth);
+    expect(travelAtRise(dash, 4 * RULES.tile)).toBeGreaterThan(8 * RULES.tile + RULES.bodyWidth);
+  });
+
+  it('handles headwind gaps, 9-tile abyss and dash trials with the intended abilities', () => {
+    const singleWind = travelAtRise(simulateJump({ windVx: wind }), 0);
+    expect(singleWind).toBeGreaterThan(3 * RULES.tile);
+    expect(singleWind).toBeLessThan(8 * RULES.tile);
+    const djDashWind = travelAtRise(
+      simulateJump({ hasDoubleJump: true, secondJumpAt: 18, hasDash: true, dashAt: 36, windVx: wind }),
+      0,
+    );
+    expect(djDashWind).toBeGreaterThan(8 * RULES.tile + RULES.bodyWidth);
+    expect(djDashWind).toBeGreaterThan(9 * RULES.tile + RULES.bodyWidth);
+    expect(singleWind).toBeLessThan(9 * RULES.tile);
+
+    const djDash = travelAtRise(
+      simulateJump({ hasDoubleJump: true, secondJumpAt: 18, hasDash: true, dashAt: 36 }),
+      0,
+    );
+    expect(djDash).toBeGreaterThan(10 * RULES.tile + RULES.bodyWidth);
+    const djWind = travelAtRise(simulateJump({ hasDoubleJump: true, secondJumpAt: 18, windVx: wind }), 4 * RULES.tile);
+    expect(djWind).toBeGreaterThan(6 * RULES.tile);
   });
 });

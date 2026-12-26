@@ -1,3 +1,4 @@
+import type { RoomId } from '../world/worldMap';
 import { RULES } from './rules';
 
 export type Run = Readonly<{
@@ -15,11 +16,18 @@ export type Run = Readonly<{
   originiteCount: number;
   totalOriginite: number;
   checkpointIndex: number;
+  checkpointRoomId?: RoomId;
+  checkpointPos?: Readonly<{ x: number; y: number }>;
   zoneIndex: 0 | 1 | 2;
   sectionTitle: string;
+  currentRoomId: RoomId;
+  visitedRooms: readonly RoomId[];
+  collectedOriginiteIds: readonly string[];
+  visitedGreenhouse: boolean;
+  visitedTraining: boolean;
 }>;
 
-export function createRun(totalOriginite = 3): Run {
+export function createRun(totalOriginite = 6): Run {
   return {
     status: 'playing',
     hp: RULES.maxHp,
@@ -36,7 +44,12 @@ export function createRun(totalOriginite = 3): Run {
     totalOriginite,
     checkpointIndex: -1,
     zoneIndex: 0,
-    sectionTitle: 'INTERIOR-01 · 舰体舱廊',
+    sectionTitle: 'MED-01 · 医务室逃脱廊',
+    currentRoomId: 'med_corridor',
+    visitedRooms: ['med_corridor'],
+    collectedOriginiteIds: [],
+    visitedGreenhouse: false,
+    visitedTraining: false,
   };
 }
 
@@ -117,9 +130,60 @@ export function collectOriginite(run: Run): Run {
   return { ...run, originiteCount: run.originiteCount + 1 };
 }
 
+export function collectOriginiteById(run: Run, key: string): Run {
+  if (run.collectedOriginiteIds.includes(key)) return run;
+  return {
+    ...run,
+    originiteCount: run.originiteCount + 1,
+    collectedOriginiteIds: [...run.collectedOriginiteIds, key],
+  };
+}
+
 export function activateCheckpoint(run: Run, index: number): Run {
   if (index <= run.checkpointIndex) return run;
   return { ...run, checkpointIndex: index };
+}
+
+export function activateRoomCheckpoint(
+  run: Run,
+  index: number,
+  roomId: RoomId,
+  pos: Readonly<{ x: number; y: number }>,
+): Run {
+  if (
+    run.checkpointIndex === index
+    && run.checkpointRoomId === roomId
+    && run.checkpointPos?.x === pos.x
+    && run.checkpointPos?.y === pos.y
+  ) {
+    return run;
+  }
+  return { ...run, checkpointIndex: index, checkpointRoomId: roomId, checkpointPos: pos };
+}
+
+export function enterRoom(run: Run, roomId: RoomId, title: string, zoneIndex: 0 | 1 | 2): Run {
+  const visitedRooms = run.visitedRooms.includes(roomId) ? run.visitedRooms : [...run.visitedRooms, roomId];
+  const visitedGreenhouse = run.visitedGreenhouse || roomId === 'greenhouse';
+  const visitedTraining = run.visitedTraining || roomId === 'training_room';
+  if (
+    run.currentRoomId === roomId
+    && run.sectionTitle === title
+    && run.zoneIndex === zoneIndex
+    && visitedRooms === run.visitedRooms
+    && visitedGreenhouse === run.visitedGreenhouse
+    && visitedTraining === run.visitedTraining
+  ) {
+    return run;
+  }
+  return {
+    ...run,
+    currentRoomId: roomId,
+    sectionTitle: title,
+    zoneIndex,
+    visitedRooms,
+    visitedGreenhouse,
+    visitedTraining,
+  };
 }
 
 export function setSection(run: Run, title: string, zoneIndex: 0 | 1 | 2): Run {

@@ -12,7 +12,8 @@ export type StoryLine = Readonly<{
 export type StoryTriggerKey =
   | 'start' | 'elysium_near' | 'elysium_rescue' | 'thorns_cameo' | 'decoy_trap' | 'goal_doctor'
   | 'invisible_trap' | 'checkpoint' | 'closure_near' | 'closure_gift' | 'falling_trap'
-  | 'sunlit_deck' | 'fake_doctor' | 'originite_pickup' | 'sanity_pickup';
+  | 'sunlit_deck' | 'fake_doctor' | 'originite_pickup' | 'sanity_pickup'
+  | 'greenhouse_enter' | 'training_enter';
 
 const SPEAKERS: Readonly<Record<StorySpeaker, Readonly<{ name: string; code: string }>>> = {
   elysium: { name: '极境', code: 'ELYSIUM' },
@@ -34,61 +35,57 @@ const line = (id: string, speaker: StorySpeaker, text: string, durationMs: numbe
 
 export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine[]>> = {
   start: [
-    line('start-1', 'prts', '检测到代管生物 M3 脱离医务室，各甲板通道进入回收戒备。', 3600),
-    line('start-2', 'kaltsit', '博士，解释一下，为什么它会在外廊甲板上狂奔？', 3200),
+    line('start-1', 'kaltsit', 'M3，三秒内回医务室。', 2400),
   ],
   elysium_near: [
-    line('elysium-near-1', 'elysium', '喂——下面那个圆滚滚的！信号满格，能听见吗？', 3000),
-    line('elysium-near-2', 'elysium', '我是极境，不是倒挂的装饰灯！快想办法把我弄下来！', 3200),
+    line('elysium-near-1', 'elysium', '喂！别看天线了，先救帅哥！', 2400),
   ],
   elysium_rescue: [
-    line('elysium-rescue-1', 'elysium', '抓稳了！【讯使信标】已上线，借你一点讯号——二段跳，拿去用！', 3600),
-    line('elysium-rescue-2', 'elysium', '跳的时候看准落点，还有——别踩我天线！', 3000),
+    line('elysium-rescue-1', 'elysium', '谢了！二段跳借你，别踩天线！', 2600),
   ],
   thorns_cameo: [
-    line('thorns-cameo-1', 'thorns', '极境挂在那里，像一座信号全断的塔。', 2800),
-    line('thorns-cameo-2', 'thorns', '能跳上来，说明你还有点「至高之术」的天分。别碰海胆。', 3400),
-  ],
-  decoy_trap: [
-    line('decoy-trap-1', 'elysium', '等等，那块钢板纹路不对——', 2400),
-    line('decoy-trap-2', 'prts', '警告：检测到非承重结构，建议立刻离开。', 2800),
-  ],
-  goal_doctor: [
-    line('goal-doctor-1', 'doctor', '……上面这位，能先把钩子解开吗？', 2800),
-    line('goal-doctor-2', 'kaltsit', '博士，回收完成。M3 的体检，回去补上。', 3200),
-  ],
-  invisible_trap: [
-    line('invisible-trap-1', 'closure', '噗——看见那块空气砖了吗？那是本店的【防猫测试砖】，专治不看路的小黑猫！', 3400),
-    line('invisible-trap-2', 'prts', '提示：空中非承重异常结构已标记，建议提前起跳或绕行。', 3000),
-  ],
-  checkpoint: [
-    line('checkpoint-1', 'prts', '信标同步完成，代管定位已存档，下次凯尔希拎猫只拎回这里。', 3200),
+    line('thorns-cameo-1', 'thorns', '极境挂那像断网的塔。……身手不错。', 2600),
   ],
   closure_near: [
-    line('closure-near-1', 'closure', '哟，凯尔希家的黑猫跑来进货了？工程部可不是猫窝哦。', 3000),
-    line('closure-near-2', 'closure', '看你这小短腿，后面的甲板可不好跑，要不要来点装备？', 3000),
+    line('closure-near-1', 'closure', '哟，凯尔希家的小猫来进货啦？', 2300),
   ],
   closure_gift: [
-    line('closure-gift-1', 'closure', '试用版【冲刺推进器】和【全新护盾装置】免费送你，记得让博士结账！按 Shift/K/冲刺键触发！', 4200),
-    line('closure-gift-2', 'prts', '装备已登记：空中冲刺可用一次，护盾可抵消一次伤害。', 3200),
+    line('closure-gift-1', 'closure', '冲刺器免费试用！账单寄给博士哦~', 2800),
+  ],
+  decoy_trap: [
+    line('decoy-trap-1', 'prts', '警告：该地板涉嫌偷工减料。', 2000),
+  ],
+  invisible_trap: [
+    line('invisible-trap-1', 'closure', '噗，中了本店防猫空气砖！', 2200),
   ],
   falling_trap: [
-    line('falling-trap-1', 'prts', '警告：头顶货梁固定扣松动，检测到冲撞后坠落风险，请快速通过或冲刺脱离。', 3600),
+    line('falling-trap-1', 'prts', '头顶违章吊梁脱落！', 2000),
+  ],
+  checkpoint: [
+    line('checkpoint-1', 'prts', '定位已存，凯尔希只拎回这里。', 2200),
+  ],
+  greenhouse_enter: [
+    line('greenhouse-enter-1', 'kaltsit', '不许啃温室里的源石草。', 2400),
+  ],
+  training_enter: [
+    line('training-enter-1', 'thorns', '想学至高之术？先跳过这排板。', 2500),
   ],
   sunlit_deck: [
-    line('sunlit-deck-1', 'prts', '已穿过气闸舱——外面阳光真好！注意高空阵风！', 3200),
-    line('sunlit-deck-2', 'kaltsit', '别光顾着晒太阳，M3。', 2600),
+    line('sunlit-deck-1', 'prts', '已出舱，阳光良好，高空逆风预警。', 2400),
   ],
   fake_doctor: [
-    line('fake-doctor-1', 'closure', '哈哈哈上当了吧！那是博士等身纸板立牌，真博士在前面主吊臂上挂着呢！', 3800),
-    line('fake-doctor-2', 'doctor', '……我在这里！别再看那块纸板了！', 3000),
+    line('fake-doctor-1', 'closure', '哈哈，那是博士等身立牌！', 2200),
+    line('fake-doctor-2', 'doctor', '……真人在前面挂着！', 2200),
   ],
   originite_pickup: [
-    line('originite-pickup-1', 'closure', '喂！那颗至纯源石是我藏的私房钱——算了看你可爱！', 3200),
-    line('originite-pickup-2', 'prts', '至纯源石已计入回收清单。', 2400),
+    line('originite-pickup-1', 'closure', '喂！那是我的私房源石！', 2200),
   ],
   sanity_pickup: [
-    line('sanity-pickup-1', 'prts', '已饮用应急理智顶液，生命或护盾恢复完毕。', 2800),
+    line('sanity-pickup-1', 'prts', '应急理智顶液，一口回神。', 2000),
+  ],
+  goal_doctor: [
+    line('goal-doctor-1', 'doctor', '……先把我放下来。', 2200),
+    line('goal-doctor-2', 'kaltsit', '回收完毕。回去体检。', 2400),
   ],
 };
 

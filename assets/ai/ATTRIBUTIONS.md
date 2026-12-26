@@ -13,15 +13,19 @@
 | `assets/m3/bg-rhodes-far.png` | Antigravity Nano Banana + Pillow 像素化 | 罗德岛远景舰桥与龙门吊半像素无缝视差层 | 2026-12-26 | 768×432，64 色锁色 |
 | `assets/m3/bg-rhodes-mid.png` | Antigravity Nano Banana + Pillow 像素化 | 罗德岛中景货舱立柱与体积光半像素无缝视差层 | 2026-12-26 | 768×272 RGBA，顶部渐隐 |
 | `assets/m3/bg-rhodes-sun-far.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 罗德岛上层甲板与停机坪立绘生成的露天阳光甲板远景 | 2026-12-26 | 768×432，72 色锁色 |
+| `assets/m3/bg-rhodes-greenhouse.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 官方 `Avg_bg_bg_rhodesgreenhouse.png` 生成的罗德岛生态植物温室半像素背景 | 2026-12-26 | 768×432，64 色锁色 |
+| `assets/m3/bg-rhodes-training.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 官方 `Avg_bg_bg_trainingcom.png` 生成的罗德岛战术训练中枢半像素背景 | 2026-12-26 | 768×432，64 色锁色 |
 | `assets/m3/recall-kaltsit.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 凯尔希立绘与官方四格漫画哭唧唧黑猫 Mon3tr 重绘的纯半像素拎猫回收画面 | 2026-12-26 | 384×288（192×144 整数 2×），96 色锁色 |
 | `assets/m3/portrait-*.png` | Antigravity Nano Banana（参考 PRTS 官方立绘） | 5 张 PRTS 通讯条半像素干员头像（极境/棘刺/凯尔希/博士/可露希尔） | 2026-12-26 | 96×96 × 5 张，96 色锁色 |
 
 ## 网上素材（官方 PRTS Wiki 同人非商用引用）
 
-从 PRTS Wiki 取得并经半像素降采样与描边处理后入库的官方道具图标，仅用于非商用明日方舟同人体验：
+从 PRTS Wiki 取得并经半像素降采样/色板量化处理后入库的官方道具图标与场景背景，仅用于非商用明日方舟同人体验：
 
 | 文件 | 来源 | 许可 / 性质 | 下载日期 |
 |---|---|---|---|
+| `assets/m3/bg-rhodes-workshop.png` | PRTS Wiki `Avg_bg_bg_rhodesengineeringroom.png` | 鹰角网络官方游戏背景（半像素化，非商用二创） | 2026-12-26 |
+| `assets/m3/bg-rhodes-cargo.png` | PRTS Wiki `Avg_bg_bg_warehouse_2.png` | 鹰角网络官方游戏背景（半像素化，非商用二创） | 2026-12-26 |
 | `assets/m3/item-sanity.png` | PRTS Wiki `道具_应急理智顶液.png` (`https://media.prts.wiki/4/47/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
 | `assets/m3/item-device.png` | PRTS Wiki `道具_全新装置.png` (`https://media.prts.wiki/3/31/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |
 | `assets/m3/item-originite.png` | PRTS Wiki `道具_至纯源石.png` (`https://media.prts.wiki/8/8a/...`) | 鹰角网络官方游戏素材（非商用二创） | 2026-12-26 |

@@ -1,12 +1,12 @@
 import { RULES } from '../core/rules';
 
 export type Rect = Readonly<{ x: number; y: number; width: number; height: number }>;
-export type Level = Readonly<{
+export type RoomLevel = Readonly<{
   solids: readonly Rect[];
   platforms: readonly Rect[];
   hazards: readonly Rect[];
-  spawn: Readonly<{ x: number; y: number }>;
-  goal: Rect;
+  spawn?: Readonly<{ x: number; y: number }>;
+  goal?: Rect;
   width: number;
   height: number;
   lamps: readonly Rect[];
@@ -23,8 +23,13 @@ export type Level = Readonly<{
   originitePickups: readonly Rect[];
 }>;
 
+export type Level = RoomLevel & Readonly<{
+  spawn: Readonly<{ x: number; y: number }>;
+  goal: Rect;
+}>;
+
 /** 验证场只接受已实现的字符，避免将未来陷阱静默解析为空地。 */
-export function parseLevel(rows: readonly string[]): Level {
+function parseRows(rows: readonly string[]): RoomLevel {
   const gridRows = RULES.height / RULES.tile;
   const minCols = RULES.width / RULES.tile;
   const invalidShape = () => new Error(`关卡必须为 ${minCols} × ${gridRows} 格（或更宽的等宽行）`);
@@ -42,7 +47,7 @@ export function parseLevel(rows: readonly string[]): Level {
   const sanityPickups: Rect[] = [];
   const shieldPickups: Rect[] = [];
   const originitePickups: Rect[] = [];
-  let spawn: Level['spawn'] | undefined;
+  let spawn: RoomLevel['spawn'];
   let goal: Rect | undefined;
   let elysium: Rect | undefined;
   let thorns: Rect | undefined;
@@ -93,19 +98,21 @@ export function parseLevel(rows: readonly string[]): Level {
       default: throw new Error(`未实现的关卡字符：${tile} (${x}, ${y})`);
     }
   }));
-  if (!spawn || !goal) throw new Error('关卡必须有出生点和终点');
-  const spawnBody = { ...spawn, width: RULES.bodyWidth, height: RULES.bodyHeight };
-  const goalRect = goal;
-  if (solids.some((rect) => overlaps(spawnBody, rect) || overlaps(goalRect, rect))) {
-    throw new Error('出生点和终点不能与实体砖重叠');
+  if (spawn) {
+    const spawnBody = { ...spawn, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    if (solids.some((rect) => overlaps(spawnBody, rect))) throw new Error('出生点不能与实体砖重叠');
+  }
+  if (goal) {
+    const goalRect = goal;
+    if (solids.some((rect) => overlaps(goalRect, rect))) {
+      throw new Error(spawn ? '出生点和终点不能与实体砖重叠' : '终点不能与实体砖重叠');
+    }
   }
   checkpoints.sort((a, b) => a.x - b.x);
   return {
     solids,
     platforms,
     hazards,
-    spawn,
-    goal,
     width: gridCols * RULES.tile,
     height: gridRows * RULES.tile,
     lamps,
@@ -116,11 +123,25 @@ export function parseLevel(rows: readonly string[]): Level {
     sanityPickups,
     shieldPickups,
     originitePickups,
+    ...(spawn ? { spawn } : {}),
+    ...(goal ? { goal } : {}),
     ...(elysium ? { elysium } : {}),
     ...(thorns ? { thorns } : {}),
     ...(closure ? { closure } : {}),
     ...(fakeGoal ? { fakeGoal } : {}),
   };
+}
+
+/** 兼容旧的单房间关卡解析：必须同时提供出生点与终点。 */
+export function parseLevel(rows: readonly string[]): Level {
+  const room = parseRows(rows);
+  if (!room.spawn || !room.goal) throw new Error('关卡必须有出生点和终点');
+  return { ...room, spawn: room.spawn, goal: room.goal };
+}
+
+/** 多房间世界解析：出生点与终点均可选，供独立房间关卡使用。 */
+export function parseRoom(rows: readonly string[]): RoomLevel {
+  return parseRows(rows);
 }
 
 export function overlaps(a: Rect, b: Rect): boolean {
