@@ -6,7 +6,7 @@
 
 | 文件 | 工具 / 模型 | 来源说明 | 生成日期 | 备注 |
 |---|---|---|---|---|
-| `assets/m3/m3-cat-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 本地原创三段卡通着色 + 1px 描边渲染 | 2026-12-26 | 48×48×27 帧，8 组动作 |
+| `assets/m3/m3-cat-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照官方 Mon3tr 黑绿结晶配色 + 社区黑猫 meme 渲染 | 2026-12-26 | 48×48×27 帧，8 组动作 |
 | `assets/m3/npcs-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照 PRTS 官方立绘校准的极境/棘刺/博士半像素角色帧 | 2026-12-26 | 64×64×12 帧，3 组角色 |
 | `assets/m3/bg-rhodes-far.png` | Antigravity Nano Banana + Pillow 像素化 | 罗德岛远景舰桥与龙门吊半像素无缝视差层 | 2026-12-26 | 768×432，64 色锁色 |
 | `assets/m3/bg-rhodes-mid.png` | Antigravity Nano Banana + Pillow 像素化 | 罗德岛中景货舱立柱与体积光半像素无缝视差层 | 2026-12-26 | 768×272 RGBA，顶部渐隐 |

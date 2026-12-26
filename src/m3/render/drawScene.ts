@@ -441,19 +441,19 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
 
   function spawnDoubleJumpFx(x: number, y: number, facing: 1 | -1) {
     if (reducedMotion) return;
-    // 青蓝信号脉冲环 + 猫咪残影
+    // 极境讯使青蓝脉冲环 + Mon3tr 黑绿结晶残影
     const ring = scene.add.circle(x, y - 8, 8).setStrokeStyle(2, THEME.cyanBright, 0.95).setDepth(16);
     fxList.push({ obj: ring, vx: 0, vy: 12, life: 0, maxLife: 240, grow: 2.2 });
 
     const ghost = scene.add.sprite(x, y + 3, CAT_SHEET_KEY, 36)
       .setOrigin(0.5, 1)
       .setFlipX(facing === -1)
-      .setTint(THEME.cyanBright)
+      .setTint(THEME.green)
       .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.75)
+      .setAlpha(0.8)
       .setDepth(14);
     fxList.push({ obj: ghost, vx: -facing * 24, vy: 18, life: 0, maxLife: 220 });
-    addSparkBurst(x, y - 4, THEME.green, 7, 72);
+    addSparkBurst(x, y - 4, THEME.green, 8, 76);
   }
 
   function spawnElysiumRescueFx() {
