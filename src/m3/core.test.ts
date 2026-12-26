@@ -42,6 +42,8 @@ import {
   type RoomId,
   type WorldRoom,
 } from './world/worldMap';
+import { loadLdtkWorld, serializeWorldToLdtk } from './world/ldtkWorld';
+import rhodesWorldRaw from './world/rhodes-world.ldtk?raw';
 import { SANDBOX, SANDBOX_ROWS } from './world/sandbox';
 import { validateWorld } from './world/validateWorld';
 
@@ -1753,5 +1755,34 @@ describe('M3 audio plan and equal-power crossfade', () => {
     }
     expect(computeCrossfadeGains(-0.5)).toEqual({ outGain: 1, inGain: 0 });
     expect(computeCrossfadeGains(1.5).inGain).toBeCloseTo(1, 6);
+  });
+});
+
+describe('M3 LDtk 1.5.3 world pipeline', () => {
+  it('validates rhodes-world.ldtk layers, global UID uniqueness and 100% round-trip fidelity', () => {
+    const project = JSON.parse(rhodesWorldRaw) as ReturnType<typeof serializeWorldToLdtk>;
+    expect(project.jsonVersion).toBe('1.5.3');
+    expect(project.worldLayout).toBe('Free');
+    expect(project.defs.layers.map((layer) => layer.identifier)).toEqual([
+      'Combat_Reserved', 'Entities', 'Terrain',
+    ]);
+    expect(project.defs.entities.map((entity) => entity.identifier)).toEqual(
+      expect.arrayContaining(['EnemyPatrol', 'Turret', 'ArenaGate', 'MovingPlatform', 'Exit', 'Spawn', 'Goal']),
+    );
+
+    const uids = [
+      ...project.defs.layers.map((l) => l.uid),
+      ...project.defs.entities.map((e) => e.uid),
+      ...project.defs.entities.flatMap((e) => e.fieldDefs.map((f) => f.uid)),
+      ...project.defs.levelFields.map((f) => f.uid),
+      ...project.levels.map((l) => l.uid),
+    ];
+    expect(new Set(uids).size).toBe(uids.length);
+    expect(project.nextUid).toBeGreaterThan(Math.max(...uids));
+
+    const reserialized = serializeWorldToLdtk(WORLD_ROOM_LIST, WORLD_ROOM_ROW_MAP);
+    const reloaded = loadLdtkWorld(reserialized);
+    expect(reloaded.rowMap).toEqual(WORLD_ROOM_ROW_MAP);
+    expect(reloaded.rooms).toEqual(WORLD_ROOMS);
   });
 });
