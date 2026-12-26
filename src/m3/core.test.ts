@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { createCatAnimState, updateCatAnim } from './core/animation';
 import { createInput, type InputFrame } from './core/input';
 import { createFixedLoop } from './core/loop';
 import { createMovement, decideMovement } from './core/movement';
-import { createRun, finishStep, retryRun } from './core/progress';
+import { createRun, finishStep, markThornsMet, retryRun, setSectionTitle, unlockDoubleJump } from './core/progress';
 import { RULES } from './core/rules';
+import { createStoryFeed, getActiveStoryLine, STORY_TRIGGERS, triggerStory, type StoryTriggerKey } from './core/story';
+import { DECK_LEVEL, DECK_ROWS, DECK_SECTIONS } from './world/deckLevel';
 import { parseLevel } from './world/level';
 import { SANDBOX, SANDBOX_ROWS } from './world/sandbox';
 
@@ -103,7 +106,14 @@ describe('M3 input and run state', () => {
     const run = finishStep({ ...createRun(), hasDoubleJump: true }, true, true);
     expect(run).toMatchObject({ status: 'recalled', recallCount: 1 });
     expect(finishStep(run, true, false)).toBe(run);
-    expect(retryRun(run)).toEqual({ status: 'playing', recallCount: 1, hasDoubleJump: true });
+    expect(retryRun(run)).toEqual({
+      status: 'playing',
+      recallCount: 1,
+      hasDoubleJump: true,
+      rescuedElysium: false,
+      metThorns: false,
+      sectionTitle: 'DECK-01 · 外廊甲板',
+    });
     expect(finishStep(createRun(), false, true).status).toBe('complete');
   });
 });
@@ -131,5 +141,174 @@ describe('M3 ASCII levels', () => {
     expect(RULES.bodyHeight).toBe(26);
     expect(SANDBOX.spawn.x + RULES.bodyWidth / 2).toBe(2.5 * RULES.tile);
     expect(SANDBOX.spawn.y + RULES.bodyHeight).toBe(25 * RULES.tile);
+  });
+});
+
+describe('M3 cat animation state', () => {
+  const base = { vx: 0, vy: 0, grounded: true, justLanded: false, justAirJumped: false, completed: false, dtMs: 16.7 };
+
+  it('starts idle and flips facing only on horizontal input', () => {
+    let state = createCatAnimState();
+    expect(state).toEqual({ anim: 'idle', facing: 1, landTimer: 0, airJumpTimer: 0 });
+    state = updateCatAnim(state, { ...base, vx: 210 });
+    expect(state).toMatchObject({ anim: 'run', facing: 1 });
+    state = updateCatAnim(state, { ...base, vx: -210 });
+    expect(state).toMatchObject({ anim: 'run', facing: -1 });
+    state = updateCatAnim(state, { ...base, vx: 0 });
+    expect(state).toMatchObject({ anim: 'idle', facing: -1 });
+  });
+
+  it('maps vertical velocity to rise, apex and fall thresholds', () => {
+    let state = updateCatAnim(createCatAnimState(), { ...base, grounded: false, vy: -91 });
+    expect(state.anim).toBe('jump_rise');
+    state = updateCatAnim(state, { ...base, grounded: false, vy: -90 });
+    expect(state.anim).toBe('jump_apex');
+    state = updateCatAnim(state, { ...base, grounded: false, vy: 90 });
+    expect(state.anim).toBe('jump_apex');
+    state = updateCatAnim(state, { ...base, grounded: false, vy: 91 });
+    expect(state.anim).toBe('jump_fall');
+  });
+
+  it('holds air_jump and land timers, and lets run cut landing short', () => {
+    let state = updateCatAnim(createCatAnimState(), { ...base, grounded: false, justAirJumped: true, vx: 210 });
+    expect(state).toMatchObject({ anim: 'air_jump', airJumpTimer: 260 });
+    state = updateCatAnim(state, { ...base, grounded: false, vx: 210, vy: -300, dtMs: 100 });
+    expect(state).toMatchObject({ anim: 'air_jump', airJumpTimer: 160 });
+    state = updateCatAnim(state, { ...base, grounded: false, vx: 210, vy: -300, dtMs: 200 });
+    expect(state).toMatchObject({ anim: 'jump_rise', airJumpTimer: 0 });
+
+    let landed = updateCatAnim(createCatAnimState(), { ...base, justLanded: true, dtMs: 16.7 });
+    expect(landed).toMatchObject({ anim: 'land', landTimer: 140 });
+    landed = updateCatAnim(landed, { ...base, dtMs: 100 });
+    expect(landed).toMatchObject({ anim: 'land', landTimer: 40 });
+    landed = updateCatAnim(landed, { ...base, dtMs: 50 });
+    expect(landed).toMatchObject({ anim: 'idle', landTimer: 0 });
+
+    const landingRun = updateCatAnim(createCatAnimState(), { ...base, vx: 210, justLanded: true });
+    expect(landingRun).toMatchObject({ anim: 'run', landTimer: 140 });
+  });
+
+  it('cheers on completion regardless of velocity', () => {
+    const state = updateCatAnim(createCatAnimState(), { ...base, completed: true, vx: 210, vy: 100 });
+    expect(state).toMatchObject({ anim: 'cheer', facing: 1, landTimer: 0, airJumpTimer: 0 });
+  });
+});
+
+describe('M3 story feed', () => {
+  const keys = Object.keys(STORY_TRIGGERS) as StoryTriggerKey[];
+
+  it('provides Chinese lines for every trigger', () => {
+    expect(keys).toEqual(expect.arrayContaining(['start', 'elysium_near', 'elysium_rescue', 'thorns_cameo', 'decoy_trap', 'goal_doctor']));
+    for (const key of keys) {
+      expect(STORY_TRIGGERS[key].length).toBeGreaterThan(0);
+      for (const line of STORY_TRIGGERS[key]) {
+        expect(line.text).toMatch(/[\u4e00-\u9fff]/);
+        expect(line.durationMs).toBeGreaterThan(0);
+        expect(line.speakerName.length).toBeGreaterThan(0);
+        expect(line.speakerCode.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('dedupes triggers per run and schedules sequential lines', () => {
+    let feed = createStoryFeed();
+    expect(getActiveStoryLine(feed, 0)).toBeUndefined();
+    feed = triggerStory(feed, 'start', 1000);
+    expect(feed.triggered).toEqual(['start']);
+    expect(getActiveStoryLine(feed, 999)).toBeUndefined();
+    expect(getActiveStoryLine(feed, 1000)?.id).toBe('start-1');
+    const startEnd = STORY_TRIGGERS.start[0].durationMs;
+    expect(getActiveStoryLine(feed, 1000 + startEnd)?.id).toBe('start-2');
+    expect(triggerStory(feed, 'start', 5000)).toBe(feed);
+
+    const total = STORY_TRIGGERS.start.reduce((sum, line) => sum + line.durationMs, 0);
+    const next = triggerStory(feed, 'elysium_near', 1000);
+    expect(next.entries[2].startsAt).toBe(1000 + total);
+    expect(getActiveStoryLine(next, 1000 + total)?.id).toBe('elysium-near-1');
+    expect(triggerStory(createStoryFeed(), 'start', 0).triggered).toEqual(['start']);
+  });
+
+  it('returns undefined after all lines expire', () => {
+    const feed = triggerStory(createStoryFeed(), 'thorns_cameo', 0);
+    const total = STORY_TRIGGERS.thorns_cameo.reduce((sum, line) => sum + line.durationMs, 0);
+    expect(getActiveStoryLine(feed, total - 1)).toBeDefined();
+    expect(getActiveStoryLine(feed, total)).toBeUndefined();
+  });
+});
+
+describe('M3 run progress additions', () => {
+  it('unlocks double jump from Elysium, marks Thorns and updates the section title', () => {
+    const base = createRun();
+    expect(base).toMatchObject({
+      rescuedElysium: false,
+      metThorns: false,
+      hasDoubleJump: false,
+      sectionTitle: 'DECK-01 · 外廊甲板',
+    });
+    const unlocked = unlockDoubleJump(base);
+    expect(unlocked).toMatchObject({ hasDoubleJump: true, rescuedElysium: true, status: 'playing', recallCount: 0 });
+    expect(unlockDoubleJump(unlocked)).toBe(unlocked);
+    const met = markThornsMet(unlocked);
+    expect(met.metThorns).toBe(true);
+    expect(markThornsMet(met)).toBe(met);
+    const titled = setSectionTitle(met, 'BRIDGE-03 · 舰桥吊臂');
+    expect(titled.sectionTitle).toBe('BRIDGE-03 · 舰桥吊臂');
+    expect(setSectionTitle(titled, 'BRIDGE-03 · 舰桥吊臂')).toBe(titled);
+    expect(retryRun(finishStep(titled, true, false))).toMatchObject({
+      status: 'playing',
+      hasDoubleJump: true,
+      rescuedElysium: true,
+      metThorns: true,
+      sectionTitle: 'BRIDGE-03 · 舰桥吊臂',
+    });
+  });
+});
+
+describe('M3 wide deck level', () => {
+  it('parses wide levels and the E/T/L/B symbols', () => {
+    expect(DECK_ROWS).toHaveLength(27);
+    expect(new Set(DECK_ROWS.map((row) => row.length))).toEqual(new Set([144]));
+    expect(DECK_LEVEL.width).toBe(2304);
+    expect(DECK_LEVEL.height).toBe(432);
+    expect(DECK_LEVEL.elysium).toBeDefined();
+    expect(DECK_LEVEL.thorns).toBeDefined();
+    expect(DECK_LEVEL.lamps.length).toBeGreaterThan(0);
+    expect(DECK_LEVEL.decoys.length).toBeGreaterThan(0);
+
+    expect(() => parseLevel(DECK_ROWS.map((row, index) => (index === 0 ? row.slice(1) : row)))).toThrow('48 × 27');
+    const duplicateElysium = [...DECK_ROWS] as string[];
+    duplicateElysium[0] = `E${duplicateElysium[0].slice(1)}`;
+    expect(() => parseLevel(duplicateElysium)).toThrow('极境');
+    const duplicateThorns = [...DECK_ROWS] as string[];
+    duplicateThorns[0] = `T${duplicateThorns[0].slice(1)}`;
+    expect(() => parseLevel(duplicateThorns)).toThrow('棘刺');
+    const badTile = [...DECK_ROWS] as string[];
+    badTile[0] = `X${badTile[0].slice(1)}`;
+    expect(() => parseLevel(badTile)).toThrow('未实现');
+
+    expect(SANDBOX.width).toBe(768);
+    expect(SANDBOX.height).toBe(432);
+    expect(SANDBOX.lamps).toEqual([]);
+    expect(SANDBOX.decoys).toEqual([]);
+    expect(SANDBOX.elysium).toBeUndefined();
+    expect(SANDBOX.thorns).toBeUndefined();
+  });
+
+  it('orders deck milestones across the three sections', () => {
+    const { spawn, elysium, thorns, goal } = DECK_LEVEL;
+    expect(elysium).toBeDefined();
+    expect(thorns).toBeDefined();
+    if (!elysium || !thorns) throw new Error('deck level requires E and T');
+    expect(spawn.x).toBeLessThan(elysium.x);
+    expect(elysium.x).toBeLessThan(thorns.x);
+    expect(thorns.x).toBeLessThan(goal.x);
+    expect(elysium.x / RULES.tile).toBeGreaterThanOrEqual(48);
+    expect(thorns.x / RULES.tile).toBeGreaterThanOrEqual(48);
+    expect(goal.x / RULES.tile).toBeGreaterThanOrEqual(96);
+    expect(DECK_SECTIONS.map((section) => section.title)).toEqual([
+      'DECK-01 · 外廊甲板',
+      'BAY-02 · 货舱桁架',
+      'BRIDGE-03 · 舰桥吊臂',
+    ]);
   });
 });

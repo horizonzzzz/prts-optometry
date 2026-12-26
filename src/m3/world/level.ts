@@ -7,20 +7,31 @@ export type Level = Readonly<{
   hazards: readonly Rect[];
   spawn: Readonly<{ x: number; y: number }>;
   goal: Rect;
+  width: number;
+  height: number;
+  lamps: readonly Rect[];
+  decoys: readonly Rect[];
+  elysium?: Rect;
+  thorns?: Rect;
 }>;
 
 /** 验证场只接受已实现的字符，避免将未来陷阱静默解析为空地。 */
 export function parseLevel(rows: readonly string[]): Level {
-  const gridCols = RULES.width / RULES.tile;
   const gridRows = RULES.height / RULES.tile;
-  if (rows.length !== gridRows || rows.some((row) => row.length !== gridCols)) {
-    throw new Error(`关卡必须为 ${gridCols} × ${gridRows} 格`);
-  }
+  const minCols = RULES.width / RULES.tile;
+  const invalidShape = () => new Error(`关卡必须为 ${minCols} × ${gridRows} 格（或更宽的等宽行）`);
+  if (rows.length !== gridRows) throw invalidShape();
+  const gridCols = rows[0]?.length ?? 0;
+  if (gridCols < minCols || rows.some((row) => row.length !== gridCols)) throw invalidShape();
   const solids: Rect[] = [];
   const platforms: Rect[] = [];
   const hazards: Rect[] = [];
+  const lamps: Rect[] = [];
+  const decoys: Rect[] = [];
   let spawn: Level['spawn'] | undefined;
   let goal: Rect | undefined;
+  let elysium: Rect | undefined;
+  let thorns: Rect | undefined;
   rows.forEach((row, y) => [...row].forEach((tile, x) => {
     const rect = { x: x * RULES.tile, y: y * RULES.tile, width: RULES.tile, height: RULES.tile };
     switch (tile) {
@@ -28,6 +39,16 @@ export function parseLevel(rows: readonly string[]): Level {
       case '#': solids.push(rect); break;
       case '=': platforms.push({ ...rect, height: 4 }); break;
       case '^': hazards.push(rect); break;
+      case 'L': lamps.push(rect); break;
+      case 'B': decoys.push(rect); break;
+      case 'E':
+        if (elysium) throw new Error('极境救援点必须唯一');
+        elysium = rect;
+        break;
+      case 'T':
+        if (thorns) throw new Error('棘刺彩蛋点必须唯一');
+        thorns = rect;
+        break;
       case 'S':
         if (spawn) throw new Error('出生点必须唯一');
         spawn = {
@@ -48,7 +69,19 @@ export function parseLevel(rows: readonly string[]): Level {
   if (solids.some((rect) => overlaps(spawnBody, rect) || overlaps(goalRect, rect))) {
     throw new Error('出生点和终点不能与实体砖重叠');
   }
-  return { solids, platforms, hazards, spawn, goal };
+  return {
+    solids,
+    platforms,
+    hazards,
+    spawn,
+    goal,
+    width: gridCols * RULES.tile,
+    height: gridRows * RULES.tile,
+    lamps,
+    decoys,
+    ...(elysium ? { elysium } : {}),
+    ...(thorns ? { thorns } : {}),
+  };
 }
 
 export function overlaps(a: Rect, b: Rect): boolean {
