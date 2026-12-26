@@ -14,6 +14,7 @@ import itemOriginiteIcon from '../../../assets/m3/item-originite.png?inline';
 import itemOrundumIcon from '../../../assets/m3/item-orundum.png?inline';
 import itemSanityIcon from '../../../assets/m3/item-sanity.png?inline';
 import portraitClosure from '../../../assets/m3/portrait-closure.png?inline';
+import portraitMon3tr from '../../../assets/m3/portrait-mon3tr.png?inline';
 
 const ITEM_ICONS: Readonly<Record<ShopItemIcon, string>> = {
   sanity: itemSanityIcon,
@@ -31,19 +32,24 @@ export type M3ShopModalProps = Readonly<{
 
 export function M3ShopModal({ run, onBuy, onClose }: M3ShopModalProps) {
   const [quip, setQuip] = useState('欢迎光临采购部！全是友情价龙门币，绝不坑猫~');
+  const [mon3trReply, setMon3trReply] = useState('先把标价牌翻过来给我看清楚再说。');
 
   function handleBuy(item: ShopItemDef) {
     const res = onBuy(item.id);
     if (res.bought) {
       setQuip(`【${item.name}】装好啦！发票已经自动抄送博士~`);
+      setMon3trReply('……你敢抄送凯尔希试试看？');
       return;
     }
     if (res.reason === 'insufficient_lmd') {
       setQuip('龙门币不够哦！去岔路和管道间翻翻补给箱再来~');
+      setMon3trReply('啧，等我攒够了再来扫货，不许涨价。');
     } else if (res.reason === 'full_vitals') {
       setQuip('血量和护盾都满着呢，留着龙门币买装备吧！');
+      setMon3trReply('状态好得很，根本用不着多喝。');
     } else {
       setQuip('这件你已经装上啦，等我进新货再通知你！');
+      setMon3trReply('行吧，有厉害的新零件记得留给我。');
     }
   }
 
@@ -67,6 +73,14 @@ export function M3ShopModal({ run, onBuy, onClose }: M3ShopModalProps) {
             <button type="button" className="m3-action m3-action--ghost m3-map-modal__close" onClick={onClose}>
               离开 (E)
             </button>
+          </div>
+        </div>
+
+        <div className="m3-shop-modal__mon3tr" aria-live="polite">
+          <img src={portraitMon3tr} alt="" aria-hidden="true" className="m3-shop-modal__mon3tr-portrait" />
+          <div className="m3-shop-modal__mon3tr-body">
+            <span className="m3-shop-modal__mon3tr-tag">MON3TR // 回应</span>
+            <p>{mon3trReply}</p>
           </div>
         </div>
 

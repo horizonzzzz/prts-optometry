@@ -392,12 +392,12 @@ export function M3Minimap({
             </div>
 
             <div className="m3-result m3-map-stats">
-              <span>区域探索 <strong>{normalVisited}/{NORMAL_ROOM_COUNT}{foundSecret ? ' (+1隐藏)' : ''}</strong></span>
+              <span>区域探索 <strong>{normalVisited}/{NORMAL_ROOM_COUNT}{foundSecret ? ' (+1未知区)' : ''}</strong></span>
               <span>至纯源石 <strong>{run.originiteCount}/{run.totalOriginite}</strong></span>
               <span>龙门币 <strong>{run.lmd}</strong></span>
-              <span>二段跳 <strong>{run.hasDoubleJump ? '已上线' : '寻极境'}</strong></span>
-              <span>冲刺器 [Shift/K/X] <strong>{run.hasDash ? '已配发' : '寻可露希尔'}</strong></span>
-              <span>至高之术 <strong>{run.metThorns ? 'HP+1·疾冲' : '需冲刺寻棘刺'}</strong></span>
+              <span>二段跳 <strong>{run.hasDoubleJump ? '已上线' : '未获取'}</strong></span>
+              <span>冲刺器 <strong>{run.hasDash ? '已配发' : '未获取'}</strong></span>
+              <span>至高之术 <strong>{run.metThorns ? '已领悟' : '未领悟'}</strong></span>
             </div>
           </div>
         </div>

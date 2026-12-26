@@ -1,4 +1,4 @@
-export type StorySpeaker = 'elysium' | 'thorns' | 'kaltsit' | 'doctor' | 'prts' | 'closure' | 'priestess';
+export type StorySpeaker = 'elysium' | 'thorns' | 'kaltsit' | 'doctor' | 'prts' | 'closure' | 'priestess' | 'mon3tr';
 
 export type StoryLine = Readonly<{
   id: string;
@@ -11,7 +11,7 @@ export type StoryLine = Readonly<{
 
 export type StoryTriggerKey =
   | 'start' | 'elysium_near' | 'elysium_rescue' | 'thorns_cameo' | 'decoy_trap' | 'goal_doctor'
-  | 'invisible_trap' | 'checkpoint' | 'closure_near' | 'closure_gift' | 'falling_trap'
+  | 'invisible_trap' | 'checkpoint' | 'closure_near' | 'closure_gift' | 'closure_shop_buy' | 'falling_trap'
   | 'sunlit_deck' | 'fake_doctor' | 'originite_pickup' | 'sanity_pickup'
   | 'greenhouse_enter' | 'training_enter' | 'pipeway_enter' | 'command_enter'
   | 'prts_core_enter' | 'prts_core_scare'
@@ -29,6 +29,7 @@ const SPEAKERS: Readonly<Record<StorySpeaker, Readonly<{ name: string; code: str
   prts: { name: 'PRTS', code: 'PRTS' },
   closure: { name: '可露希尔', code: 'CLOSURE' },
   priestess: { name: '普瑞赛斯', code: 'PRIESTESS' },
+  mon3tr: { name: 'Mon3tr', code: 'MON3TR' },
 };
 
 const line = (id: string, speaker: StorySpeaker, text: string, durationMs: number): StoryLine => ({
@@ -40,6 +41,52 @@ const line = (id: string, speaker: StorySpeaker, text: string, durationMs: numbe
   durationMs,
 });
 
+export type AbilityUnlockId = 'double_jump' | 'dash' | 'destreza';
+
+export type AbilityUnlockDef = Readonly<{
+  id: AbilityUnlockId;
+  code: string;
+  badge: string;
+  title: string;
+  effect: string;
+  keys: readonly string[];
+  accent: 'cyan' | 'rose' | 'gold';
+  speaker: Extract<StorySpeaker, 'elysium' | 'closure' | 'thorns'>;
+}>;
+
+export const ABILITY_UNLOCKS: Readonly<Record<AbilityUnlockId, AbilityUnlockDef>> = {
+  double_jump: {
+    id: 'double_jump',
+    code: 'MODULE ONLINE // 01',
+    badge: '新能力解锁',
+    title: '二段跳',
+    effect: '极境信号推进模块已接入 · 空中可再次跃起',
+    keys: ['空中按 空格 / Z / ↑', '触屏右下角「跳跃」'],
+    accent: 'cyan',
+    speaker: 'elysium',
+  },
+  dash: {
+    id: 'dash',
+    code: 'MODULE ONLINE // 02',
+    badge: '新能力解锁',
+    title: '工程冲刺',
+    effect: '可露希尔推进器已装载 · 高速突进跨越宽阔断崖',
+    keys: ['按 Shift / K / X', '触屏右下角「冲刺」'],
+    accent: 'rose',
+    speaker: 'closure',
+  },
+  destreza: {
+    id: 'destreza',
+    code: 'MODULE ONLINE // 03',
+    badge: '秘技领悟',
+    title: '至高之术',
+    effect: '生命上限 +1 · 护盾 +1 · 工程冲刺冷却大幅缩短',
+    keys: ['冲刺冷却提速', '被动常驻生效'],
+    accent: 'gold',
+    speaker: 'thorns',
+  },
+};
+
 export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine[]>> = {
   start: [
     line('start-1', 'kaltsit', 'M3，三秒内回医务室。', 2400),
@@ -48,28 +95,35 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
     line('elysium-near-1', 'elysium', '喂！别看天线了，先救帅哥！', 2400),
   ],
   elysium_rescue: [
-    line('elysium-rescue-1', 'elysium', '谢了！二段跳借你，别踩天线！', 2600),
+    line('elysium-rescue-1', 'elysium', '谢了！信号推进模块借你，空中能再蹬一脚！', 2600),
   ],
   thorns_cameo: [
-    line('thorns-cameo-1', 'thorns', '极境挂那像断网的塔。至高之术借你，血厚冲快点。', 2800),
+    line('thorns-cameo-1', 'thorns', '极境挂那像断网的塔。至高之术借你，稳住别停步。', 2800),
   ],
   closure_near: [
     line('closure-near-1', 'closure', '哟，凯尔希家的小猫来进货啦？', 2300),
+    line('closure-near-2', 'mon3tr', '我才不是小猫！顺便，零件不许按原价卖我。', 2400),
   ],
   closure_gift: [
-    line('closure-gift-1', 'closure', '冲刺器送你！Shift/K/X 冲，按 E 逛店~', 2800),
+    line('closure-gift-1', 'closure', '冲刺推进器送你啦！顺便来采购部逛逛~', 2500),
+    line('closure-gift-2', 'mon3tr', '哼，总算有件靠谱装备……账单别寄给凯尔希。', 2500),
+  ],
+  closure_shop_buy: [
+    line('closure-shop-buy-1', 'mon3tr', '装备收下了。要是劣质货，我立刻回来拆店。', 2300),
+    line('closure-shop-buy-2', 'closure', '放心！本店出品童叟无欺，出门概不退换~', 2400),
   ],
   decoy_trap: [
     line('decoy-trap-1', 'prts', '警告：该地板涉嫌偷工减料。', 2000),
   ],
   invisible_trap: [
     line('invisible-trap-1', 'closure', '噗，中了本店防猫空气砖！', 2200),
+    line('invisible-trap-2', 'mon3tr', '可露希尔！！下回我要把你柜台拆了！', 2300),
   ],
   falling_trap: [
     line('falling-trap-1', 'prts', '头顶违章吊梁脱落！', 2000),
   ],
   checkpoint: [
-    line('checkpoint-1', 'prts', '定位已存，凯尔希只拎回这里。', 2200),
+    line('checkpoint-1', 'prts', 'PRTS 信标已同步：状态补满，已接入舰内折跃。', 2200),
   ],
   greenhouse_enter: [
     line('greenhouse-enter-1', 'kaltsit', '不许啃温室里的源石草。', 2400),
@@ -94,11 +148,13 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
     line('sunlit-deck-1', 'prts', '已出舱，阳光良好，高空逆风预警。', 2400),
   ],
   fake_doctor: [
-    line('fake-doctor-1', 'closure', '哈哈，那是博士等身立牌！', 2200),
-    line('fake-doctor-2', 'doctor', '……真人在前面挂着！', 2200),
+    line('fake-doctor-1', 'closure', '哈哈，博士等身立牌附赠弹簧拳套！惊喜吗？', 2400),
+    line('fake-doctor-2', 'mon3tr', '唔……痛死了！可露希尔你绝对是公报私仇！', 2400),
+    line('fake-doctor-3', 'doctor', '……别跟立牌较劲了，真人在前面挂着！', 2200),
   ],
   originite_pickup: [
     line('originite-pickup-1', 'closure', '喂！那是我的私房源石！', 2200),
+    line('originite-pickup-2', 'mon3tr', '放甲板上就是无主之物，我替博士保管了。', 2300),
   ],
   sanity_pickup: [
     line('sanity-pickup-1', 'prts', '应急理智顶液，一口回神。', 2000),
@@ -123,37 +179,61 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
     line('bomb-slug-1', 'kaltsit', '那是高能源石虫。趁它红温把它拍远点。', 2400),
   ],
   drone_deflect_prank: [
-    line('drone-deflect-1', 'closure', '喂！别把我的试用版无人机弹反报废啊！', 2400),
+    line('drone-deflect-1', 'closure', '喂！别把能量弹拍回来砸坏我的试用机啊！', 2400),
   ],
   mimic_crate_wake: [
     line('mimic-crate-1', 'closure', '哈哈！长腿源石箱咬猫啦！砍碎有赏！', 2300),
+    line('mimic-crate-2', 'mon3tr', '补给箱怎么长脚了？！给我站住别咬尾巴！', 2300),
   ],
   runaway_sanity_flee: [
-    line('runaway-sanity-1', 'prts', '应急理智顶液长腿跑了！快冲刺或挥爪抓它！', 2400),
+    line('runaway-sanity-1', 'prts', '警报：应急理智顶液自行逃逸，请立即拦截！', 2400),
   ],
   runaway_sanity_catch: [
     line('runaway-sanity-2', 'doctor', '……连理智液都要抓着喝吗？', 2200),
   ],
   fake_cp_trapped: [
-    line('fake-cp-1', 'closure', '哈哈那是 THRM-EX 假扮的检查点！热情升空！', 2400),
+    line('fake-cp-1', 'closure', '哈哈那是 THRM-EX 伪装的信标！热情升空！', 2400),
   ],
   fake_cp_exposed: [
-    line('fake-cp-2', 'closure', '哇，THRM-EX 伪装检查点居然被你先手砍穿了！', 2400),
+    line('fake-cp-2', 'closure', '哇，THRM-EX 伪装信标被你一爪识破了！', 2400),
   ],
   chase_start: [
     line('chase-start-1', 'doctor', '快跑！凯尔希提着体检表追上来了！', 2400),
     line('chase-start-2', 'kaltsit', 'M3，博士，你们俩今天谁也别想溜。', 2500),
   ],
   chase_caught: [
-    line('chase-caught-1', 'kaltsit', '抓到了。回到逃脱通道起点重跑。', 2200),
+    line('chase-caught-1', 'kaltsit', '抓到了。给我老实站好，别再乱跑。', 2200),
   ],
 };
+
+export const MON3TR_HURT_LINES: readonly StoryLine[] = [
+  line('mon3tr-hurt-1', 'mon3tr', '嗷！好痛……我的晶簇差点磕掉一块！', 2200),
+  line('mon3tr-hurt-2', 'mon3tr', '嘶——谁设计的罗德岛甲板，全拆了算了！', 2300),
+  line('mon3tr-hurt-3', 'mon3tr', '痛痛痛！凯尔希绝对不许知道我在这摔了！', 2300),
+  line('mon3tr-hurt-4', 'mon3tr', '可恶……爪子滑了一下，不算我输！', 2200),
+];
+
+export const MON3TR_SHIELD_BREAK_LINES: readonly StoryLine[] = [
+  line('mon3tr-shield-1', 'mon3tr', '还好有护盾顶着……爪子都震麻了！', 2200),
+  line('mon3tr-shield-2', 'mon3tr', '护盾碎了！到底是谁把机关装在这种地方！', 2300),
+];
+
+export const MON3TR_LOW_HP_LINE: StoryLine = line(
+  'mon3tr-lowhp-1',
+  'mon3tr',
+  '嘶……再挨一下真要被凯尔希拎回去了！',
+  2300,
+);
+
+export const MON3TR_HURT_COOLDOWN_MS = 5500;
 
 export type StoryEntry = Readonly<{ line: StoryLine; startsAt: number; endsAt: number }>;
 
 export type StoryFeed = Readonly<{
   triggered: readonly StoryTriggerKey[];
   entries: readonly StoryEntry[];
+  lastHurtAtMs?: number;
+  hurtCount?: number;
 }>;
 
 export function createStoryFeed(): StoryFeed {
@@ -170,8 +250,38 @@ export function triggerStory(feed: StoryFeed, triggerKey: StoryTriggerKey, nowMs
     return { line: storyLine, startsAt, endsAt: cursor };
   });
   return {
+    ...feed,
     triggered: [...feed.triggered, triggerKey],
     entries: [...feed.entries, ...added],
+  };
+}
+
+/**
+ * M3 受伤/破盾时的 Mon3tr 吐槽台词：
+ * - 不打断正在播放的主线/整活剧情台词
+ * - 带 5.5s 冷却避免连续受击刷屏
+ */
+export function triggerMon3trHurtLine(
+  feed: StoryFeed,
+  opts: Readonly<{ absorbedByShield: boolean; hpAfter: number }>,
+  nowMs: number,
+): StoryFeed {
+  if (getActiveStoryLine(feed, nowMs)) return feed;
+  if (feed.lastHurtAtMs !== undefined && nowMs - feed.lastHurtAtMs < MON3TR_HURT_COOLDOWN_MS) {
+    return feed;
+  }
+  const seq = feed.hurtCount ?? 0;
+  const base = opts.absorbedByShield
+    ? MON3TR_SHIELD_BREAK_LINES[seq % MON3TR_SHIELD_BREAK_LINES.length]
+    : opts.hpAfter <= 1
+      ? MON3TR_LOW_HP_LINE
+      : MON3TR_HURT_LINES[seq % MON3TR_HURT_LINES.length];
+  const dynamicLine: StoryLine = { ...base, id: `${base.id}-${Math.round(nowMs)}` };
+  return {
+    ...feed,
+    entries: [...feed.entries, { line: dynamicLine, startsAt: nowMs, endsAt: nowMs + dynamicLine.durationMs }],
+    lastHurtAtMs: nowMs,
+    hurtCount: seq + 1,
   };
 }
 

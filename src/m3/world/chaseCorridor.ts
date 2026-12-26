@@ -94,8 +94,8 @@ export const CHASE_CORRIDOR: ChaseCorridorData = {
   rows: CHASE_ROWS,
   room: {
     id: 'sunlit_bow',
-    title: 'CHASE-13 · 凯尔希大追捕逃脱通道',
-    shortLabel: '逃脱通道',
+    title: 'CHASE-13 · 紧急撤离通道',
+    shortLabel: '撤离通道',
     theme: 'command',
     gridX: 14,
     gridY: 0,

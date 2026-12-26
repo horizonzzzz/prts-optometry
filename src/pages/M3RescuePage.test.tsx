@@ -15,7 +15,7 @@ vi.mock('../m3/createM3Scene', () => ({ createM3Scene: vi.fn() }));
 const snap = (
   run = createRun(),
   activeStory?: StoryLine,
-  extra?: Partial<Pick<M3SceneSnapshot, 'dashReady' | 'windActive' | 'nearClosure' | 'nearVine' | 'prtsScareAt'>>,
+  extra?: Partial<Pick<M3SceneSnapshot, 'dashReady' | 'windActive' | 'nearClosure' | 'nearVine' | 'prtsScareAt' | 'abilityUnlock'>>,
 ): M3SceneSnapshot => ({ run, activeStory, ...extra });
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
@@ -134,10 +134,11 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   expect(container.querySelector('.m3-control--dash')).toBeNull();
   expect(container.querySelector('.m3-minimap')?.textContent).toContain('1/12');
 
-  // 点击或按 M 展开罗德岛战术大地图并暂停场景
+  // 点击或按 M 展开罗德岛战术大地图并暂停场景，且未解锁能力不剧透获取来源
   const minimapBtn = container.querySelector<HTMLButtonElement>('.m3-minimap')!;
   await act(async () => minimapBtn.click());
   expect(container.querySelector('.m3-map-modal')).not.toBeNull();
+  expect(container.querySelector('.m3-map-modal')?.textContent).not.toMatch(/寻极境|寻可露希尔|需冲刺/);
   expect(scene.setPaused).toHaveBeenLastCalledWith(true, 'map');
   const area = container.querySelector<HTMLElement>('.m3-play')!;
   await act(async () => {
@@ -165,11 +166,14 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   expect(shopBtn.textContent).toContain('可露希尔商店');
   await act(async () => shopBtn.click());
   expect(container.querySelector('.m3-shop-modal')).not.toBeNull();
+  expect(container.querySelector('.m3-shop-modal__mon3tr')).not.toBeNull();
+  expect(container.querySelector('img.m3-shop-modal__mon3tr-portrait')).not.toBeNull();
   expect(scene.setPaused).toHaveBeenLastCalledWith(true, 'shop');
   const buyButtons = container.querySelectorAll<HTMLButtonElement>('.m3-shop-card__btn--ready');
   expect(buyButtons.length).toBeGreaterThan(0);
   await act(async () => buyButtons[0].click());
   expect(scene.buyItem).toHaveBeenCalledOnce();
+  expect(container.querySelector('.m3-shop-modal__mon3tr')?.textContent).toContain('凯尔希');
   await act(async () => {
     area.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
   });
@@ -209,24 +213,49 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
       speaker: 'closure',
       speakerName: '可露希尔',
       speakerCode: 'CLOSURE',
-      text: '冲刺器送你！Shift/K/X 冲，按 E 逛店~',
+      text: '冲刺推进器送你啦！顺便来采购部逛逛~',
       durationMs: 2800,
     },
-    { dashReady: true, windActive: true },
+    { dashReady: true, windActive: true, abilityUnlock: { id: 'dash', at: 99999 } },
   )));
   expect(container.querySelector('.m3-viewport--sunlit')).not.toBeNull();
   expect(container.querySelector('.m3-chip--boost')?.textContent).toContain('二段跳 [Space]');
   expect(container.querySelector('.m3-chip--shield')?.textContent).toContain('SHIELD ×1');
   expect(container.querySelector('.m3-chip--originite')?.textContent).toContain('4/8');
   expect(container.querySelector('.m3-chip--dash')?.textContent).toContain('冲刺 [Shift/K/X] · 就绪');
+  expect(container.querySelector('.m3-chip--dash')?.className).toContain('m3-just-unlocked');
+  expect(container.querySelector('.m3-control--dash')?.className).toContain('m3-just-unlocked');
   expect(container.querySelector('.m3-chip--wind')?.textContent).toContain('WIND // 逆风');
   expect(container.querySelector('.m3-control--dash')).not.toBeNull();
   expect(container.querySelector('.m3-minimap')?.textContent).toContain('6/12');
+
+  const abilityBanner = container.querySelector('.m3-ability-banner')!;
+  expect(abilityBanner).not.toBeNull();
+  expect(abilityBanner.className).toContain('m3-ability-banner--rose');
+  expect(abilityBanner.textContent).toContain('工程冲刺');
+  expect(abilityBanner.textContent).toContain('Shift / K / X');
 
   const comms = container.querySelector('.m3-comms')!;
   expect(comms.className).toContain('m3-comms--closure');
   expect(comms.querySelector('img.m3-comms__portrait')).not.toBeNull();
   expect(comms.textContent).toContain('CLOSURE // 可露希尔');
+
+  // Mon3tr 立绘头像与受伤/互动通讯条正常渲染
+  await act(async () => report(snap(
+    geared,
+    {
+      id: 'mon3tr-hurt-1',
+      speaker: 'mon3tr',
+      speakerName: 'Mon3tr',
+      speakerCode: 'MON3TR',
+      text: '嗷！好痛……我的晶簇差点磕掉一块！',
+      durationMs: 2200,
+    },
+  )));
+  const mon3trComms = container.querySelector('.m3-comms')!;
+  expect(mon3trComms.className).toContain('m3-comms--mon3tr');
+  expect(mon3trComms.querySelector('img.m3-comms__portrait')?.getAttribute('src')).toBeTruthy();
+  expect(mon3trComms.textContent).toContain('MON3TR // Mon3tr');
 
   // Checkpoint recall offers both checkpoint continue and full restart
   await act(async () => report(snap({ ...geared, status: 'recalled', recallCount: 2, checkpointIndex: 1 })));

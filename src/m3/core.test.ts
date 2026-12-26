@@ -29,10 +29,14 @@ import {
   stepMimics,
 } from './core/mimics';
 import {
+  createFakeDoctorTrap,
+  FAKE_DOCTOR_TRAP_RULES,
   PRANK_RULES,
   createPrankWorldState,
+  stepFakeDoctorTrap,
   stepPrankWorld,
   triggerDropFloor,
+  triggerFakeDoctorTrap,
 } from './core/pranks';
 import { createInput, KEY_ACTIONS, type InputFrame } from './core/input';
 import { createFixedLoop } from './core/loop';
@@ -62,7 +66,19 @@ import {
 } from './core/progress';
 import { RULES } from './core/rules';
 import { buyShopItem, canBuyShopItem, getShopItem, SHOP_CATALOG } from './core/shop';
-import { createStoryFeed, getActiveStoryLine, STORY_TRIGGERS, triggerStory, type StoryTriggerKey } from './core/story';
+import {
+  ABILITY_UNLOCKS,
+  createStoryFeed,
+  getActiveStoryLine,
+  MON3TR_HURT_COOLDOWN_MS,
+  MON3TR_HURT_LINES,
+  MON3TR_LOW_HP_LINE,
+  MON3TR_SHIELD_BREAK_LINES,
+  STORY_TRIGGERS,
+  triggerMon3trHurtLine,
+  triggerStory,
+  type StoryTriggerKey,
+} from './core/story';
 import { DECK_LEVEL, DECK_ROWS, DECK_SECTIONS } from './world/deckLevel';
 import { overlaps, parseLevel, parseRoom, type Rect, type RoomLevel } from './world/level';
 import {
@@ -736,7 +752,7 @@ describe('M3 story feed', () => {
   it('provides concise Chinese lines for every trigger including Greenhouse and Training', () => {
     expect(keys).toEqual(expect.arrayContaining([
       'start', 'elysium_near', 'elysium_rescue', 'thorns_cameo', 'decoy_trap', 'goal_doctor',
-      'invisible_trap', 'checkpoint', 'closure_near', 'closure_gift', 'falling_trap',
+      'invisible_trap', 'checkpoint', 'closure_near', 'closure_gift', 'closure_shop_buy', 'falling_trap',
       'sunlit_deck', 'fake_doctor', 'originite_pickup', 'sanity_pickup',
       'greenhouse_enter', 'training_enter', 'pipeway_enter', 'command_enter',
       'prts_core_enter', 'prts_core_scare',
@@ -746,11 +762,17 @@ describe('M3 story feed', () => {
       'fake_cp_trapped', 'fake_cp_exposed',
       'chase_start', 'chase_caught',
     ]));
-    expect(keys).toHaveLength(34);
+    expect(keys).toHaveLength(35);
+    const twoLineKeys = new Set<StoryTriggerKey>([
+      'closure_near', 'closure_gift', 'closure_shop_buy', 'invisible_trap',
+      'originite_pickup', 'mimic_crate_wake', 'goal_doctor', 'prts_core_scare', 'chase_start',
+    ]);
     for (const key of keys) {
       const lines = STORY_TRIGGERS[key];
       expect(lines.length).toBeGreaterThan(0);
-      if (key === 'fake_doctor' || key === 'goal_doctor' || key === 'prts_core_scare' || key === 'chase_start') {
+      if (key === 'fake_doctor') {
+        expect(lines).toHaveLength(3);
+      } else if (twoLineKeys.has(key)) {
         expect(lines).toHaveLength(2);
       } else {
         expect(lines).toHaveLength(1);
@@ -767,9 +789,11 @@ describe('M3 story feed', () => {
     expect(STORY_TRIGGERS.closure_gift[0]).toMatchObject({
       speaker: 'closure', speakerName: '可露希尔', speakerCode: 'CLOSURE',
     });
-    expect(STORY_TRIGGERS.closure_gift[0].text).toContain('冲刺器');
-    expect(STORY_TRIGGERS.closure_gift[0].text).toContain('Shift/K/X');
-    expect(STORY_TRIGGERS.closure_gift[0].text).toContain('E');
+    expect(STORY_TRIGGERS.closure_gift[1]).toMatchObject({
+      speaker: 'mon3tr', speakerName: 'Mon3tr', speakerCode: 'MON3TR',
+    });
+    expect(STORY_TRIGGERS.closure_gift[0].text).toContain('冲刺推进器');
+    expect(STORY_TRIGGERS.closure_gift[0].text).not.toMatch(/Shift|Key|按\s*E/i);
     expect(STORY_TRIGGERS.pipeway_enter[0].speaker).toBe('prts');
     expect(STORY_TRIGGERS.command_enter[0].speaker).toBe('kaltsit');
     expect(STORY_TRIGGERS.prts_core_enter[0]).toMatchObject({
@@ -783,8 +807,42 @@ describe('M3 story feed', () => {
       speaker: 'kaltsit', text: 'M3！立刻撤离底层核心区！', durationMs: 2400,
     });
     expect(STORY_TRIGGERS.fake_doctor[0].text).toContain('等身立牌');
+    expect(STORY_TRIGGERS.fake_doctor[1].speaker).toBe('mon3tr');
+    expect(STORY_TRIGGERS.fake_doctor[2].speaker).toBe('doctor');
     expect(STORY_TRIGGERS.goal_doctor[0].speaker).toBe('doctor');
     expect(STORY_TRIGGERS.goal_doctor[1].speaker).toBe('kaltsit');
+
+    for (const line of [...MON3TR_HURT_LINES, ...MON3TR_SHIELD_BREAK_LINES, MON3TR_LOW_HP_LINE]) {
+      expect(line.speaker).toBe('mon3tr');
+      expect(line.text.length).toBeLessThanOrEqual(26);
+    }
+  });
+
+  it('triggers Mon3tr hurt and shield-break lines with cooldown without interrupting active story', () => {
+    let feed = triggerStory(createStoryFeed(), 'start', 1000);
+    // 正在播放主线台词时不打断
+    expect(triggerMon3trHurtLine(feed, { absorbedByShield: false, hpAfter: 2 }, 1500)).toBe(feed);
+
+    // 主线台词结束后受伤触发 Mon3tr 吐槽
+    feed = triggerMon3trHurtLine(feed, { absorbedByShield: false, hpAfter: 2 }, 5000);
+    expect(getActiveStoryLine(feed, 5100)).toMatchObject({ speaker: 'mon3tr', text: MON3TR_HURT_LINES[0].text });
+
+    // 冷却期（5.5s）内再次受伤不刷屏
+    const blocked = triggerMon3trHurtLine(feed, { absorbedByShield: true, hpAfter: 2 }, 5000 + MON3TR_HURT_COOLDOWN_MS - 100);
+    expect(blocked).toBe(feed);
+
+    // 冷却期过后破盾触发护盾吐槽，残血触发残血吐槽
+    const shieldFeed = triggerMon3trHurtLine(feed, { absorbedByShield: true, hpAfter: 2 }, 5000 + MON3TR_HURT_COOLDOWN_MS + 100);
+    expect(getActiveStoryLine(shieldFeed, 5000 + MON3TR_HURT_COOLDOWN_MS + 200)).toMatchObject({
+      speaker: 'mon3tr',
+      text: MON3TR_SHIELD_BREAK_LINES[1].text,
+    });
+    const lowHpAt = 5000 + MON3TR_HURT_COOLDOWN_MS * 2 + 500;
+    const lowHpFeed = triggerMon3trHurtLine(shieldFeed, { absorbedByShield: false, hpAfter: 1 }, lowHpAt);
+    expect(getActiveStoryLine(lowHpFeed, lowHpAt + 100)).toMatchObject({
+      speaker: 'mon3tr',
+      text: MON3TR_LOW_HP_LINE.text,
+    });
   });
 
   it('dedupes triggers per run and schedules sequential lines', () => {
@@ -1585,6 +1643,30 @@ describe('M3 closure shop', () => {
     expect(getShopItem('wind_boots')).toMatchObject({
       code: 'MAG-PAWS', price: 260, repeatable: false, icon: 'originite',
     });
+
+    // 确保商店、通道名与剧情台词均不含打破第四面墙或剧透式游戏术语
+    const metaPattern = /初见杀|防坑|避坑|需冲刺|需要冲刺|需二段跳|追捕逃命|寻极境|寻可露希尔|需冲刺寻棘刺/;
+    for (const item of SHOP_CATALOG) {
+      expect(item.name).not.toMatch(metaPattern);
+      expect(item.desc).not.toMatch(metaPattern);
+    }
+    for (const room of WORLD_ROOM_LIST) {
+      expect(room.title).not.toMatch(metaPattern);
+      for (const exit of room.exits) {
+        if (exit.hint) expect(exit.hint).not.toMatch(metaPattern);
+      }
+    }
+    for (const lines of Object.values(STORY_TRIGGERS)) {
+      for (const entry of lines) {
+        expect(entry.text).not.toMatch(metaPattern);
+      }
+    }
+    expect(Object.keys(ABILITY_UNLOCKS)).toEqual(['double_jump', 'dash', 'destreza']);
+    for (const def of Object.values(ABILITY_UNLOCKS)) {
+      expect(def.title.length).toBeGreaterThan(0);
+      expect(def.effect.length).toBeGreaterThan(0);
+      expect(def.keys.length).toBeGreaterThan(0);
+    }
   });
 
   it('blocks owned items, full vitals and insufficient LMD in order', () => {
@@ -1835,13 +1917,16 @@ describe('M3 LDtk 1.5.3 world pipeline', () => {
     expect(WORLD_ROOMS.greenhouse.mimics?.map((m) => m.kind)).toEqual(['mimic_crate']);
     expect(WORLD_ROOMS.greenhouse.pranks).toBeUndefined();
     expect(WORLD_ROOMS.lower_cargo.enemies?.map((e) => e.kind)).toEqual(['bomb_slug', 'bomb_slug']);
+    expect(WORLD_ROOMS.lower_cargo.mimics?.map((m) => m.kind)).toEqual(['mimic_crate']);
     expect(WORLD_ROOMS.closure_workshop.mimics?.map((m) => m.kind)).toEqual(['runaway_sanity']);
     expect(WORLD_ROOMS.pipeway.enemies?.map((e) => e.kind)).toEqual(['slug']);
+    expect(WORLD_ROOMS.pipeway.mimics?.map((m) => m.kind)).toEqual(['mimic_crate']);
     expect(WORLD_ROOMS.reactor_conduit.drones).toHaveLength(1);
     expect(WORLD_ROOMS.command_deck.mimics?.map((m) => m.kind)).toEqual(['fake_checkpoint']);
     expect(WORLD_ROOMS.command_deck.pranks?.popupSpikes).toHaveLength(1);
     expect(WORLD_ROOMS.command_deck.pranks?.flyingSpikes).toHaveLength(1);
     expect(WORLD_ROOMS.training_room.drones).toHaveLength(1);
+    expect(WORLD_ROOMS.training_room.mimics?.map((m) => m.kind)).toEqual(['mimic_crate']);
     expect(WORLD_ROOMS.sunlit_west.enemies?.map((e) => e.kind)).toEqual(['bomb_slug']);
     expect(WORLD_ROOMS.sunlit_west.mimics?.map((m) => m.kind)).toEqual(['fake_checkpoint']);
     expect(WORLD_ROOMS.sunlit_west.pranks?.killerProps).toHaveLength(0);
@@ -2042,6 +2127,29 @@ describe('M3 light combat and Gym Warehouse', () => {
     expect(launchStep.events.launchedFlyingIds).toEqual(['fs1']);
     const flyStep = stepPrankWorld(world, { x: 390, y: 340, width: 16, height: 26 }, 1 / 60, 800, 432);
     expect(flyStep.state.flyingSpikes[0].x).toBeLessThan(460);
+
+    // 5. 博士纸板立牌弹簧拳套惩罚：蓄力后朝玩家方向弹出并仅造成一次扣血
+    let fakeTrap = createFakeDoctorTrap({ x: 416, y: 336, width: 16, height: 16 });
+    const armed = triggerFakeDoctorTrap(fakeTrap, 396);
+    expect(armed.justTriggered).toBe(true);
+    expect(armed.trap).toMatchObject({ state: 'arming', dir: -1 });
+    fakeTrap = armed.trap;
+
+    const standingPlayer: Rect = { x: 382, y: 326, width: RULES.bodyWidth, height: RULES.bodyHeight };
+    let punched = false;
+    let hitCount = 0;
+    for (let f = 0; f < FAKE_DOCTOR_TRAP_RULES.armFrames + FAKE_DOCTOR_TRAP_RULES.punchFrames + FAKE_DOCTOR_TRAP_RULES.retractFrames + 2; f += 1) {
+      const step = stepFakeDoctorTrap(fakeTrap, standingPlayer);
+      fakeTrap = step.trap;
+      if (step.justPunched) punched = true;
+      if (step.hitPlayerNow) {
+        hitCount += 1;
+        expect(step.damageSourceX).not.toBeNull();
+      }
+    }
+    expect(punched).toBe(true);
+    expect(hitCount).toBe(1);
+    expect(fakeTrap.state).toBe('spent');
   });
 
   it('supports Enemy #3 mimics: mimic_crate chase/reward, runaway_sanity flee/catch, fake_checkpoint trap vs slash-expose', () => {

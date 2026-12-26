@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
+import { createM3Scene, type M3AbilityUnlockEvent, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
 import type { ShopItemId, ShopPurchaseResult } from '../m3/core/shop';
-import type { StoryLine } from '../m3/core/story';
+import { ABILITY_UNLOCKS, type StoryLine } from '../m3/core/story';
 import { M3Minimap } from '../m3/ui/M3Minimap';
 import { M3ShopModal } from '../m3/ui/M3ShopModal';
 import { GYM_ZONES } from '../m3/world/gymWarehouse';
@@ -16,6 +16,7 @@ import portraitClosure from '../../assets/m3/portrait-closure.png?inline';
 import portraitDoctor from '../../assets/m3/portrait-doctor.png?inline';
 import portraitElysium from '../../assets/m3/portrait-elysium.png?inline';
 import portraitKaltsit from '../../assets/m3/portrait-kaltsit.png?inline';
+import portraitMon3tr from '../../assets/m3/portrait-mon3tr.png?inline';
 import portraitPriestess from '../../assets/m3/portrait-priestess.png?inline';
 import portraitThorns from '../../assets/m3/portrait-thorns.png?inline';
 import priestessStareImage from '../../assets/m3/priestess-stare.png?inline';
@@ -30,6 +31,7 @@ const SPEAKER_CLASS: Record<StoryLine['speaker'], string> = {
   prts: 'm3-comms--prts',
   closure: 'm3-comms--closure',
   priestess: 'm3-comms--priestess',
+  mon3tr: 'm3-comms--mon3tr',
 };
 
 const SPEAKER_PORTRAIT: Partial<Record<StoryLine['speaker'], string>> = {
@@ -39,6 +41,7 @@ const SPEAKER_PORTRAIT: Partial<Record<StoryLine['speaker'], string>> = {
   doctor: portraitDoctor,
   closure: portraitClosure,
   priestess: portraitPriestess,
+  mon3tr: portraitMon3tr,
 };
 
 export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
@@ -58,6 +61,7 @@ export default function M3RescuePage() {
   const scene = useRef<M3Scene | null>(null);
   const lastScareAt = useRef<number | undefined>(undefined);
   const lastQuickRespawnAt = useRef<number | undefined>(undefined);
+  const lastAbilityUnlockAt = useRef<number | undefined>(undefined);
   const [snapshot, setSnapshot] = useState<M3SceneSnapshot | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
@@ -65,6 +69,7 @@ export default function M3RescuePage() {
   const [shopOpen, setShopOpen] = useState(false);
   const [scareActive, setScareActive] = useState(false);
   const [quickRecallActive, setQuickRecallActive] = useState(false);
+  const [abilityBanner, setAbilityBanner] = useState<M3AbilityUnlockEvent | null>(null);
   const [muted, setMuted] = useState(false);
   const run = snapshot?.run;
   const modalOpen = mapExpanded || shopOpen;
@@ -201,6 +206,16 @@ export default function M3RescuePage() {
     return () => window.clearTimeout(timer);
   }, [snapshot?.quickRespawnAt]);
 
+  // 能力获取高醒目战术提示横幅（4.4 秒自动消退，不阻塞操作）
+  useEffect(() => {
+    const unlock = snapshot?.abilityUnlock;
+    if (!unlock || unlock.at === lastAbilityUnlockAt.current) return;
+    lastAbilityUnlockAt.current = unlock.at;
+    setAbilityBanner(unlock);
+    const timer = window.setTimeout(() => setAbilityBanner(null), 4400);
+    return () => window.clearTimeout(timer);
+  }, [snapshot?.abilityUnlock]);
+
   function press(event: ReactPointerEvent<HTMLButtonElement>, action: InputAction) {
     if (!active || event.button !== 0) return;
     event.preventDefault();
@@ -223,7 +238,9 @@ export default function M3RescuePage() {
     setMapExpanded(false);
     setShopOpen(false);
     lastScareAt.current = undefined;
+    lastAbilityUnlockAt.current = undefined;
     setScareActive(false);
+    setAbilityBanner(null);
     scene.current?.setPaused?.(false);
     input.current.clear();
     if (scene.current?.restartFull) scene.current.restartFull();
@@ -238,6 +255,9 @@ export default function M3RescuePage() {
   const normalVisitedCount = run
     ? run.visitedRooms.filter((id) => !WORLD_ROOMS[id].secret).length
     : 1;
+  const activeAbilityDef = abilityBanner && run?.status === 'playing' && !modalOpen
+    ? ABILITY_UNLOCKS[abilityBanner.id]
+    : undefined;
 
   return (
     <main className="m3-page">
@@ -367,7 +387,7 @@ export default function M3RescuePage() {
             {quickRecallActive && (
               <div className="m3-quick-recall" role="status" aria-live="polite">
                 <img src={portraitKaltsit} alt="" aria-hidden="true" className="m3-quick-recall__portrait" />
-                <span>凯尔希回收 #{run?.recallCount ?? 1} · 0.5s 拎回本房入口</span>
+                <span>凯尔希回收 #{run?.recallCount ?? 1} · 已拎回舱门入口</span>
               </div>
             )}
             <div className="m3-location" aria-hidden="true">
@@ -399,13 +419,21 @@ export default function M3RescuePage() {
               </div>
               <div className="m3-location__meta">
                 <span className="m3-chip">RECALL {String(run?.recallCount ?? 0).padStart(2, '0')}</span>
-                {run?.hasDoubleJump && <span className="m3-chip m3-chip--boost">二段跳 [Space]</span>}
+                {run?.hasDoubleJump && (
+                  <span className={`m3-chip m3-chip--boost ${activeAbilityDef?.id === 'double_jump' ? 'm3-just-unlocked' : ''}`}>
+                    二段跳 [Space]
+                  </span>
+                )}
                 {run?.hasDash && (
-                  <span className={`m3-chip m3-chip--dash ${dashReady ? 'm3-chip--ready' : ''}`}>
+                  <span className={`m3-chip m3-chip--dash ${dashReady ? 'm3-chip--ready' : ''} ${activeAbilityDef?.id === 'dash' ? 'm3-just-unlocked' : ''}`}>
                     冲刺 [Shift/K/X] · {dashReady ? '就绪' : '充能'}
                   </span>
                 )}
-                {run?.metThorns && <span className="m3-chip m3-chip--destreza">至高之术 · HP+1/疾冲</span>}
+                {run?.metThorns && (
+                  <span className={`m3-chip m3-chip--destreza ${activeAbilityDef?.id === 'destreza' ? 'm3-just-unlocked' : ''}`}>
+                    至高之术 · HP+1/疾冲
+                  </span>
+                )}
                 {run?.hasWindBoots && <span className="m3-chip m3-chip--boots">磁力猫爪靴</span>}
                 {windActive && <span className="m3-chip m3-chip--wind">WIND // 逆风</span>}
               </div>
@@ -424,6 +452,39 @@ export default function M3RescuePage() {
                   <span className="m3-comms__tag">{activeStory.speakerCode} // {activeStory.speakerName}</span>
                   <span className="m3-comms__text">{activeStory.text}</span>
                 </div>
+              </div>
+            )}
+            {activeAbilityDef && (
+              <div
+                key={abilityBanner!.at}
+                className={`m3-ability-banner m3-ability-banner--${activeAbilityDef.accent}`}
+                role="status"
+                aria-live="assertive"
+              >
+                <div className="m3-ability-banner__sheen" aria-hidden="true" />
+                {SPEAKER_PORTRAIT[activeAbilityDef.speaker] && (
+                  <div className="m3-ability-banner__portrait-wrap" aria-hidden="true">
+                    <img
+                      src={SPEAKER_PORTRAIT[activeAbilityDef.speaker]}
+                      alt=""
+                      className="m3-ability-banner__portrait"
+                    />
+                  </div>
+                )}
+                <div className="m3-ability-banner__body">
+                  <div className="m3-ability-banner__head">
+                    <span className="m3-ability-banner__badge">{activeAbilityDef.badge}</span>
+                    <span className="m3-ability-banner__code">{activeAbilityDef.code}</span>
+                  </div>
+                  <strong className="m3-ability-banner__title">{activeAbilityDef.title}</strong>
+                  <p className="m3-ability-banner__effect">{activeAbilityDef.effect}</p>
+                  <div className="m3-ability-banner__keys">
+                    {activeAbilityDef.keys.map((keyText) => (
+                      <span key={keyText} className="m3-ability-banner__key">{keyText}</span>
+                    ))}
+                  </div>
+                </div>
+                <span className="m3-ability-banner__bar" aria-hidden="true" />
               </div>
             )}
             {displayNotice && <p className="m3-notice" role="status">{displayNotice}</p>}
@@ -463,7 +524,7 @@ export default function M3RescuePage() {
                 攻击 ⚔
               </button>
               {run?.hasDash && (
-                <button type="button" className={`m3-control m3-control--dash ${dashReady ? '' : 'm3-control--cooling'}`}
+                <button type="button" className={`m3-control m3-control--dash ${dashReady ? '' : 'm3-control--cooling'} ${activeAbilityDef?.id === 'dash' ? 'm3-just-unlocked' : ''}`}
                   disabled={!active} aria-label="冲刺"
                   onPointerDown={(event) => press(event, 'dash')} onPointerUp={(event) => release(event, 'dash')}
                   onPointerCancel={(event) => release(event, 'dash')} onLostPointerCapture={(event) => release(event, 'dash')}>

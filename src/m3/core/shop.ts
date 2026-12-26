@@ -25,16 +25,16 @@ export const SHOP_CATALOG: readonly ShopItemDef[] = [
     desc: '可露希尔打包票不会逃跑：立即回满生命，满血补 1 层护盾', price: 120, repeatable: true, icon: 'sanity',
   },
   {
-    id: 'shield_capacitor', name: '防坑护盾扩容电容', code: 'SHIELD-CAP',
-    desc: '护盾上限升至 3 并立刻 +2 层护盾，专治初见杀笑点', price: 260, repeatable: false, icon: 'device',
+    id: 'shield_capacitor', name: '护盾扩容电容', code: 'SHIELD-CAP',
+    desc: '护盾上限升至 3 并立刻补齐 2 层护盾，抵御突发撞击与意外伤害', price: 260, repeatable: false, icon: 'device',
   },
   {
-    id: 'prts_radar', name: 'PRTS 避坑探矿芯片', code: 'PRTS-SCAN',
-    desc: '战术地图永久标出全舰普通区域、源石与干员位置', price: 200, repeatable: false, icon: 'orundum',
+    id: 'prts_radar', name: 'PRTS 舰内探矿芯片', code: 'PRTS-SCAN',
+    desc: '战术地图永久标出全舰已登记区域、源石与干员位置', price: 200, repeatable: false, icon: 'orundum',
   },
   {
     id: 'wind_boots', name: '磁力防滑猫爪靴', code: 'MAG-PAWS',
-    desc: '跑速 +15%，高空逆风与输送带阻力减半，追捕逃命利器', price: 260, repeatable: false, icon: 'originite',
+    desc: '跑速 +15%，高空逆风与输送带阻力减半，甲板疾驰更稳', price: 260, repeatable: false, icon: 'originite',
   },
 ];
 

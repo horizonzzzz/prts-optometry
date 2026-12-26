@@ -56,9 +56,14 @@ import {
   type MimicCreature,
 } from './core/mimics';
 import {
+  createFakeDoctorTrap,
   createPrankWorldState,
+  FAKE_DOCTOR_TRAP_RULES,
+  stepFakeDoctorTrap,
   stepPrankWorld,
   triggerDropFloor,
+  triggerFakeDoctorTrap,
+  type FakeDoctorTrapState,
   type PrankWorldState,
 } from './core/pranks';
 import type { GameInput } from './core/input';
@@ -89,7 +94,9 @@ import { buyShopItem, type ShopItemId, type ShopPurchaseResult } from './core/sh
 import {
   createStoryFeed,
   getActiveStoryLine,
+  triggerMon3trHurtLine,
   triggerStory,
+  type AbilityUnlockId,
   type StoryFeed,
   type StoryLine,
   type StoryTriggerKey,
@@ -139,6 +146,11 @@ import {
   type WorldRoom,
 } from './world/worldMap';
 
+export type M3AbilityUnlockEvent = Readonly<{
+  id: AbilityUnlockId;
+  at: number;
+}>;
+
 export type M3SceneSnapshot = Readonly<{
   run: Run;
   activeStory?: StoryLine;
@@ -148,6 +160,7 @@ export type M3SceneSnapshot = Readonly<{
   nearVine?: boolean;
   prtsScareAt?: number;
   quickRespawnAt?: number;
+  abilityUnlock?: M3AbilityUnlockEvent;
   unlockedCheckpointRooms?: readonly RoomId[];
   chaseTimeLeftMs?: number;
   playerNorm?: Readonly<{ x: number; y: number }>;
@@ -285,6 +298,7 @@ export function createM3Scene(
     let elapsedMs = 0;
     let prtsScareAt: number | undefined;
     let quickRespawnAt: number | undefined;
+    let lastAbilityUnlock: M3AbilityUnlockEvent | undefined;
     const audio = createM3Audio(reducedMotion);
     const collectedSanity = new Set<string>();
     const collectedShield = new Set<string>();
@@ -316,6 +330,8 @@ export function createM3Scene(
         popupSpikes: [],
         flyingSpikes: [],
       });
+      private fakeDoctorTrap: FakeDoctorTrapState | null = null;
+      private fakeDoctorBonkText: Phaser.GameObjects.Text | null = null;
       private prankGfx!: Phaser.GameObjects.Graphics;
       private prankLabels = new Map<string, Phaser.GameObjects.Text>();
       private fakeCpVisuals = new Map<string, { sprite: Phaser.GameObjects.Image; glow: Phaser.GameObjects.Image }>();
@@ -344,6 +360,7 @@ export function createM3Scene(
       private dashFxCooldownMs = 0;
       private transitionLockMs = 0;
       private quickRespawnTimerMs = 0;
+      private unlockFreezeTimerMs = 0;
       private roomEntrySpawn: { roomId: RoomId; spawnX: number; spawnY: number; facing: 1 | -1 } = {
         roomId: INITIAL_ROOM_ID,
         spawnX: 48,
@@ -364,6 +381,7 @@ export function createM3Scene(
       private lastEmittedNearVine?: boolean;
       private lastEmittedScareAt?: number;
       private lastEmittedQuickRespawnAt?: number;
+      private lastEmittedAbilityUnlockAt?: number;
       private lastEmittedUnlockedCpCount = 0;
       private lastEmittedChaseTenths = -1;
       private lastEmittedNormX = -1;
@@ -429,6 +447,7 @@ export function createM3Scene(
           const spawnY = chaseMode ? chaseSpawn.y : (data?.spawnY ?? initial.y);
           this.roomEntrySpawn = { roomId, spawnX, spawnY, facing: data?.facing ?? 1 };
           this.quickRespawnTimerMs = 0;
+          this.unlockFreezeTimerMs = 0;
           this.room = chaseMode ? CHASE_CORRIDOR.room : gymMode ? GYM_WAREHOUSE.room : getRoom(roomId);
           const level = this.room.level;
 
@@ -451,6 +470,15 @@ export function createM3Scene(
           this.orbs = [];
           this.orbSeq = 0;
           this.pranks = createPrankWorldState(roomPranks);
+          if (level.fakeGoal) {
+            const baseTrap = createFakeDoctorTrap(level.fakeGoal);
+            this.fakeDoctorTrap = !gymMode && run.hitFakeGoal
+              ? { ...baseTrap, state: 'spent', reachPx: 10 }
+              : baseTrap;
+          } else {
+            this.fakeDoctorTrap = null;
+          }
+          this.fakeDoctorBonkText = null;
           this.prankLabels.clear();
           this.fakeCpVisuals.clear();
           this.enemySprites.clear();
@@ -594,7 +622,7 @@ export function createM3Scene(
           const roomScars = scarredPranksByRoom.get(roomId);
           for (const floor of this.pranks.dropFloors) {
             const seenBefore = Boolean(roomScars?.has(floor.id));
-            const scar = this.add.text(floor.x + floor.width / 2, floor.baseY - 10, seenBefore ? '上次掉这了' : '螺丝没拧紧', {
+            const scar = this.add.text(floor.x + floor.width / 2, floor.baseY - 10, seenBefore ? '警示：螺丝松动' : '螺丝没拧紧', {
               fontFamily: "SourceHan, 'Noto Sans SC', sans-serif",
               fontSize: '7px',
               color: '#fde68a',
@@ -874,6 +902,7 @@ export function createM3Scene(
                 audio.playSfx(res.bought ? 'shopBuy' : 'shopFail');
                 if (res.bought) {
                   run = res.run;
+                  activeSceneRef?.onShopPurchase();
                   activeSceneRef?.emitSnapshot(true);
                 }
                 return res;
@@ -1153,6 +1182,63 @@ export function createM3Scene(
             this.prankGfx.fillTriangle(cx, fy, fx + 2, fy + spike.height, fx + spike.width - 2, fy + spike.height);
           }
           this.prankGfx.fillStyle(0xffe4e6, 0.9).fillCircle(cx, cy, 2);
+        }
+
+        // 5. 博士纸板立牌隐藏弹簧拳套机关
+        if (this.fakeDoctorTrap && this.fakeDoctorTrap.state !== 'armed') {
+          const trap = this.fakeDoctorTrap;
+          const ax = Math.round(trap.anchorX);
+          const ay = Math.round(trap.anchorY);
+          const gx = Math.round(ax + trap.dir * trap.reachPx);
+
+          // 立牌底座固定盒
+          this.prankGfx.fillStyle(0x1e293b, 1).fillRect(ax - 6, ay - 7, 12, 14);
+          this.prankGfx.lineStyle(1, 0xffd802, 0.95).strokeRect(ax - 6, ay - 7, 12, 14);
+
+          if (trap.state === 'arming') {
+            // 蓄力蓄弹感：压缩黄黑弹簧 + 抖动惊叹号
+            const jx = reducedMotion ? 0 : (trap.timerFrames % 2 === 0 ? -1 : 1);
+            this.prankGfx.lineStyle(2, 0xfbbf24, 1);
+            this.prankGfx.lineBetween(ax + jx, ay - 5, ax + trap.dir * 8 + jx, ay + 5);
+            this.prankGfx.lineBetween(ax + jx, ay + 5, ax + trap.dir * 8 + jx, ay - 5);
+            this.prankGfx.fillStyle(0xffd802, 1)
+              .fillRect(ax - 1, ay - 28, 3, 9)
+              .fillRect(ax - 1, ay - 16, 3, 3);
+          } else {
+            // 锯齿折线金属弹簧
+            const segs = 6;
+            const span = gx - ax;
+            this.prankGfx.lineStyle(2.2, 0xfbbf24, 0.96);
+            this.prankGfx.beginPath();
+            this.prankGfx.moveTo(ax, ay);
+            for (let i = 1; i < segs; i += 1) {
+              const sx = ax + (span * i) / segs;
+              const sy = ay + (i % 2 === 0 ? -6 : 6);
+              this.prankGfx.lineTo(sx, sy);
+            }
+            this.prankGfx.lineTo(gx, ay);
+            this.prankGfx.strokePath();
+
+            // 大号卡通红色弹簧拳套（袖口 + 拳头 + 拇指 + 高光）
+            const cuffX = gx - trap.dir * 9;
+            this.prankGfx.fillStyle(0xffd802, 1).fillRoundedRect(cuffX - 4, ay - 8, 8, 16, 2);
+            this.prankGfx.lineStyle(1.5, 0x0d131a, 1).strokeRoundedRect(cuffX - 4, ay - 8, 8, 16, 2);
+
+            this.prankGfx.fillStyle(0xef4444, 1).fillRoundedRect(gx - 10, ay - 11, 20, 22, 7);
+            this.prankGfx.fillStyle(0x991b1b, 0.65).fillRoundedRect(gx - 9, ay + 2, 18, 8, 4);
+            this.prankGfx.fillStyle(0xfecaca, 0.9).fillCircle(gx + trap.dir * 3, ay - 5, 3);
+            this.prankGfx.fillStyle(0xdc2626, 1).fillCircle(gx - trap.dir * 2, ay - 10, 4.5);
+            this.prankGfx.lineStyle(1.5, 0x0d131a, 1).strokeRoundedRect(gx - 10, ay - 11, 20, 22, 7);
+
+            if (trap.state === 'punching' && trap.timerFrames > 14) {
+              // 拳套前端冲击星芒线条
+              const tipX = gx + trap.dir * 13;
+              this.prankGfx.lineStyle(2, 0xfef08a, 0.95);
+              this.prankGfx.lineBetween(tipX, ay - 9, tipX + trap.dir * 7, ay - 13);
+              this.prankGfx.lineBetween(tipX + trap.dir * 2, ay, tipX + trap.dir * 9, ay);
+              this.prankGfx.lineBetween(tipX, ay + 9, tipX + trap.dir * 7, ay + 13);
+            }
+          }
         }
 
         this.enemyGfx.clear();
@@ -1444,6 +1530,22 @@ export function createM3Scene(
         storyFeed = triggerStory(storyFeed, key, elapsedMs);
       }
 
+      onShopPurchase() {
+        this.triggerNarrative('closure_shop_buy');
+      }
+
+      private triggerAbilityUnlock(id: AbilityUnlockId) {
+        lastAbilityUnlock = { id, at: Date.now() };
+        this.unlockFreezeTimerMs = reducedMotion ? 0 : 220;
+        this.visuals.spawnAbilityUnlockFx(
+          this.body.x + RULES.bodyWidth / 2,
+          this.body.y + RULES.bodyHeight,
+          id,
+        );
+        audio.playSfx('unlock');
+        this.emitSnapshot(true);
+      }
+
       private getPlayerNorm(): Readonly<{ x: number; y: number }> {
         const level = this.room.level;
         const cx = this.body ? this.body.x + this.body.width / 2 : 0;
@@ -1473,6 +1575,7 @@ export function createM3Scene(
           && this.nearVine === this.lastEmittedNearVine
           && prtsScareAt === this.lastEmittedScareAt
           && quickRespawnAt === this.lastEmittedQuickRespawnAt
+          && lastAbilityUnlock?.at === this.lastEmittedAbilityUnlockAt
           && unlockedCheckpointRooms.size === this.lastEmittedUnlockedCpCount
           && chaseTenths === this.lastEmittedChaseTenths
         ) return;
@@ -1484,6 +1587,7 @@ export function createM3Scene(
         this.lastEmittedNearVine = this.nearVine;
         this.lastEmittedScareAt = prtsScareAt;
         this.lastEmittedQuickRespawnAt = quickRespawnAt;
+        this.lastEmittedAbilityUnlockAt = lastAbilityUnlock?.at;
         this.lastEmittedUnlockedCpCount = unlockedCheckpointRooms.size;
         this.lastEmittedChaseTenths = chaseTenths;
         this.lastEmittedNormX = playerNorm.x;
@@ -1497,6 +1601,7 @@ export function createM3Scene(
           nearVine: this.nearVine,
           prtsScareAt,
           quickRespawnAt,
+          abilityUnlock: lastAbilityUnlock,
           unlockedCheckpointRooms: [...unlockedCheckpointRooms],
           ...(chaseMode && this.chaseState ? { chaseTimeLeftMs: this.chaseState.timeLeftMs } : {}),
           playerNorm,
@@ -1629,7 +1734,10 @@ export function createM3Scene(
         }
       }
 
-      private handleDamage(sourceX: number) {
+      private handleDamage(
+        sourceX: number,
+        opts?: Readonly<{ knockbackVx?: number; suppressHurtQuip?: boolean }>,
+      ) {
         if (this.invulnTimerMs > 0 || run.status !== 'playing') return;
         const result = applyDamage(run, 1);
         run = result.run;
@@ -1649,10 +1757,17 @@ export function createM3Scene(
           return;
         }
         audio.playSfx(result.absorbedByShield ? 'shieldBlock' : 'hurt');
+        if (!opts?.suppressHurtQuip) {
+          storyFeed = triggerMon3trHurtLine(
+            storyFeed,
+            { absorbedByShield: result.absorbedByShield, hpAfter: result.run.hp },
+            elapsedMs,
+          );
+        }
         this.invulnTimerMs = RULES.invulnMs;
         this.knockbackTimerMs = KNOCKBACK_MS;
         const pushDir = px < sourceX ? -1 : 1;
-        this.knockbackVx = pushDir * RULES.knockbackVx * 60;
+        this.knockbackVx = pushDir * (opts?.knockbackVx ?? RULES.knockbackVx) * 60;
         this.movement.dashTimer = 0;
         this.movement.climbing = false;
         this.body.setAllowGravity(true);
@@ -1962,8 +2077,8 @@ export function createM3Scene(
           if (!run.rescuedElysium && overlaps(rect, elysiumZone)) {
             run = unlockDoubleJump(run);
             this.visuals.spawnElysiumRescueFx();
-            audio.playSfx('unlock');
             this.triggerNarrative('elysium_rescue');
+            this.triggerAbilityUnlock('double_jump');
           }
         }
 
@@ -1978,8 +2093,8 @@ export function createM3Scene(
           if (!run.metThorns && overlaps(rect, thornsZone)) {
             run = markThornsMet(run);
             this.visuals.spawnThornsFx();
-            audio.playSfx('unlock');
             this.triggerNarrative('thorns_cameo');
+            this.triggerAbilityUnlock('destreza');
           }
         }
 
@@ -1998,8 +2113,8 @@ export function createM3Scene(
           if (!run.metClosure && overlaps(rect, closureZone)) {
             run = unlockClosureGear(run);
             this.visuals.spawnClosureGiftFx();
-            audio.playSfx('unlock');
             this.triggerNarrative('closure_gift');
+            this.triggerAbilityUnlock('dash');
           }
         } else {
           this.nearClosure = false;
@@ -2018,19 +2133,69 @@ export function createM3Scene(
           }
         }
 
-        // 猫里奥纸板假博士互动
-        if (level.fakeGoal && !run.hitFakeGoal) {
+        // 博士纸板立牌整活惩罚：靠近或挥爪击中立牌都会触发背后隐藏的弹簧拳套重击
+        if (level.fakeGoal && this.fakeDoctorTrap) {
           const fakeZone = {
             x: level.fakeGoal.x - 18,
             y: level.fakeGoal.y - 34,
             width: level.fakeGoal.width + 36,
             height: level.fakeGoal.height + 38,
           };
-          if (overlaps(rect, fakeZone)) {
+          const slashBox = getSlashHitbox(rect, this.combat);
+          const touchedFake = overlaps(rect, fakeZone) || Boolean(slashBox && overlaps(slashBox, fakeZone));
+          if (this.fakeDoctorTrap.state === 'armed' && touchedFake) {
+            const trig = triggerFakeDoctorTrap(this.fakeDoctorTrap, centerX);
+            this.fakeDoctorTrap = trig.trap;
             run = markFakeGoalHit(run);
             this.visuals.revealFakeDoctor();
             audio.playSfx('fakeGoal');
             this.triggerNarrative('fake_doctor');
+          }
+          const trapStep = stepFakeDoctorTrap(this.fakeDoctorTrap, rect);
+          this.fakeDoctorTrap = trapStep.trap;
+          if (trapStep.justPunched) {
+            audio.playSfx('boxingBonk');
+            const gx = trapStep.trap.anchorX + trapStep.trap.dir * 28;
+            this.visuals.spawnHitFx(gx, trapStep.trap.anchorY, false);
+          }
+          if (trapStep.hitPlayerNow && trapStep.damageSourceX !== null) {
+            audio.playSfx('boxingBonk');
+            const bonkX = Math.round(trapStep.trap.anchorX + trapStep.trap.dir * trapStep.trap.reachPx);
+            const bonkY = Math.round(trapStep.trap.anchorY - 18);
+            this.fakeDoctorBonkText?.destroy();
+            this.fakeDoctorBonkText = this.add.text(bonkX, bonkY, 'BONK!', {
+              fontFamily: 'Bender, sans-serif',
+              fontSize: '13px',
+              fontStyle: 'bold',
+              color: '#fef08a',
+              backgroundColor: '#b91c1cee',
+              padding: { x: 5, y: 2 },
+            }).setOrigin(0.5).setDepth(26);
+            if (!reducedMotion) {
+              this.tweens.add({
+                targets: this.fakeDoctorBonkText,
+                y: bonkY - 26,
+                scaleX: 1.18,
+                scaleY: 1.18,
+                alpha: 0,
+                duration: 680,
+                ease: 'Quad.easeOut',
+                onComplete: () => {
+                  this.fakeDoctorBonkText?.destroy();
+                  this.fakeDoctorBonkText = null;
+                },
+              });
+            } else {
+              this.time.delayedCall(600, () => {
+                this.fakeDoctorBonkText?.destroy();
+                this.fakeDoctorBonkText = null;
+              });
+            }
+            this.handleDamage(trapStep.damageSourceX, {
+              knockbackVx: FAKE_DOCTOR_TRAP_RULES.knockbackVx,
+              suppressHurtQuip: true,
+            });
+            if (run.status !== 'playing') return;
           }
         }
 
@@ -2346,6 +2511,7 @@ export function createM3Scene(
           storyFeed = createStoryFeed();
           prtsScareAt = undefined;
           quickRespawnAt = undefined;
+          lastAbilityUnlock = undefined;
           collectedSanity.clear();
           collectedShield.clear();
           activatedCheckpoints.clear();
@@ -2387,6 +2553,9 @@ export function createM3Scene(
               this.scene.restart({ ...this.roomEntrySpawn, chase: chaseMode });
               return;
             }
+          } else if (this.unlockFreezeTimerMs > 0) {
+            this.unlockFreezeTimerMs = Math.max(0, this.unlockFreezeTimerMs - clampedDelta);
+            this.loop.reset();
           } else {
             this.loop.advance(delta);
           }

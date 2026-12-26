@@ -390,6 +390,7 @@
 .m3-comms--prts { --speaker: #FFD802; }
 .m3-comms--closure { --speaker: #FB7185; }
 .m3-comms--priestess { --speaker: #D93848; background: #14070ce8; }
+.m3-comms--mon3tr { --speaker: #A3E635; background: #0d1610e0; }
 .m3-comms__tag {
   color: var(--speaker);
   font-size: 10px;
@@ -504,6 +505,42 @@
 .m3-shop-modal__quip { margin-top: 4px !important; color: #fecdd3 !important; font-size: 12px !important; line-height: 1.45 !important; }
 .m3-shop-modal__right { display: flex; align-items: center; gap: 10px; }
 .m3-shop-modal__balance { min-height: 32px; padding: 4px 12px; font-size: 13px; }
+.m3-shop-modal__mon3tr {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 12px 6px 8px;
+  border: 1px solid #a3e6354d;
+  border-left: 3px solid #a3e635;
+  background: #0c1710d9;
+}
+.m3-shop-modal__mon3tr-portrait {
+  width: 38px;
+  height: 38px;
+  object-fit: cover;
+  image-rendering: pixelated;
+  border: 1px solid #a3e635;
+  background: #0b1016;
+  flex: none;
+}
+.m3-shop-modal__mon3tr-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.m3-shop-modal__mon3tr-tag {
+  color: #a3e635;
+  font: 700 9px/1 Bender, 'Source Han Sans SC', sans-serif;
+  letter-spacing: .14em;
+}
+.m3-shop-modal__mon3tr-body p {
+  margin: 0 !important;
+  color: #ecfccb !important;
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
 .m3-shop-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
@@ -843,6 +880,171 @@
   letter-spacing: .12em;
 }
 
+// 能力获取高醒目战术横幅（非阻塞，居中偏上，高对比发光 + 扫光 + 按键胶囊）
+.m3-ability-banner {
+  --ab-accent: #38bdf8;
+  --ab-accent-soft: #38bdf844;
+  --ab-bg-from: #092438f2;
+  --ab-bg-to: #0b121cf2;
+
+  position: absolute;
+  z-index: 6;
+  top: 52%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(520px, calc(100% - 36px));
+  padding: 13px 18px 15px 14px;
+  overflow: hidden;
+  border: 2px solid var(--ab-accent);
+  border-left-width: 6px;
+  background: linear-gradient(135deg, var(--ab-bg-from), var(--ab-bg-to) 68%);
+  backdrop-filter: blur(8px);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+  box-shadow:
+    0 0 0 1px #ffffff1c inset,
+    0 0 34px var(--ab-accent-soft),
+    0 18px 42px #000000b8;
+  pointer-events: none;
+  animation: m3-ability-in .32s cubic-bezier(.18, .92, .32, 1.15);
+}
+.m3-ability-banner--cyan {
+  --ab-accent: #38bdf8;
+  --ab-accent-soft: #38bdf866;
+  --ab-bg-from: #07263cf5;
+  --ab-bg-to: #0b131ef5;
+}
+.m3-ability-banner--rose {
+  --ab-accent: #fb7185;
+  --ab-accent-soft: #fb718566;
+  --ab-bg-from: #380d1ef5;
+  --ab-bg-to: #140b14f5;
+}
+.m3-ability-banner--gold {
+  --ab-accent: #ffd802;
+  --ab-accent-soft: #ffd80266;
+  --ab-bg-from: #302407f5;
+  --ab-bg-to: #14120af5;
+}
+.m3-ability-banner__sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 22%, #ffffff2e 46%, transparent 64%);
+  transform: translateX(-120%);
+  animation: m3-ability-sheen 1.15s ease-out .12s 1;
+}
+.m3-ability-banner__portrait-wrap {
+  position: relative;
+  flex: none;
+  padding: 3px;
+  border: 1.5px solid var(--ab-accent);
+  background: #080e14;
+  box-shadow: 0 0 18px var(--ab-accent-soft);
+}
+.m3-ability-banner__portrait {
+  display: block;
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+.m3-ability-banner__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.m3-ability-banner__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.m3-ability-banner__badge {
+  padding: 2px 8px;
+  background: var(--ab-accent);
+  color: #0b1016;
+  font: 800 10px/1.2 Bender, 'Source Han Sans SC', sans-serif;
+  letter-spacing: .1em;
+}
+.m3-ability-banner__code {
+  color: var(--ab-accent);
+  font: 700 10px/1 Bender, sans-serif;
+  letter-spacing: .16em;
+}
+.m3-ability-banner__title {
+  color: #ffffff;
+  font-size: clamp(20px, 3vw, 28px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: .06em;
+  text-shadow: 0 0 16px var(--ab-accent-soft), 0 2px 4px #000000cc;
+}
+.m3-ability-banner__effect {
+  margin: 0;
+  color: #e2e8f0;
+  font: 500 12px/1.45 'Source Han Sans SC', var(--sans, sans-serif);
+}
+.m3-ability-banner__keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.m3-ability-banner__key {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid var(--ab-accent);
+  background: #0b1016d9;
+  color: #ffffff;
+  font: 700 11px/1.15 Bender, 'Source Han Sans SC', sans-serif;
+  letter-spacing: .04em;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+.m3-ability-banner__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--ab-accent);
+  transform-origin: left center;
+  animation: m3-ability-timer 4.4s linear forwards;
+}
+.m3-just-unlocked {
+  box-shadow: 0 0 0 2px #ffffffcc, 0 0 20px var(--m3-yellow);
+  animation: m3-just-unlocked-pulse .65s ease-in-out infinite !important;
+}
+@keyframes m3-ability-in {
+  0% { opacity: 0; transform: translate(-50%, -62%) scale(.9); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes m3-ability-sheen {
+  to { transform: translateX(135%); }
+}
+@keyframes m3-ability-timer {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@keyframes m3-just-unlocked-pulse {
+  0%, 100% { filter: brightness(1.05); transform: scale(1); }
+  50% { filter: brightness(1.45); transform: scale(1.06); }
+}
+@media (max-height: 440px) {
+  .m3-ability-banner {
+    top: 56%;
+    gap: 10px;
+    padding: 9px 14px 11px 10px;
+  }
+  .m3-ability-banner__portrait { width: 46px; height: 46px; }
+  .m3-ability-banner__title { font-size: 18px; }
+  .m3-ability-banner__effect { font-size: 11px; }
+}
+
 .m3-rotate { display: none; }
 @media (orientation: portrait) and (pointer: coarse) {
   .m3-rotate {
@@ -881,7 +1083,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .m3-chip--boost, .m3-hp--low, .m3-comms, .m3-map-player, .m3-shop-trigger, .m3-priestess-scare__img { animation: none; }
+  .m3-chip--boost, .m3-hp--low, .m3-comms, .m3-map-player, .m3-shop-trigger, .m3-priestess-scare__img,
+  .m3-ability-banner, .m3-ability-banner__sheen, .m3-ability-banner__bar, .m3-just-unlocked { animation: none; }
 }
 .m3-instructions {
   position: absolute;

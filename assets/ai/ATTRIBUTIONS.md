@@ -22,6 +22,7 @@
 | `assets/m3/portrait-*.png` | Antigravity Nano Banana（参考 PRTS 官方立绘） | 5 张 PRTS 通讯条半像素干员头像（极境/棘刺/凯尔希/博士/可露希尔） | 2026-12-26 | 96×96 × 5 张，96 色锁色 |
 | `assets/m3/bg-prts-core.png` | Pillow 程序化半像素绘制 | PRTS 底层核心隐藏房间的暗黑棱晶服务器阵列与线缆背景 | 2026-12-26 | 768×432，像素 2× 缩放 |
 | `assets/m3/portrait-priestess.png` | Pillow 半像素化 | 基于本仓库 `assets/prts-close.jpg` 制作的普瑞赛斯通讯头像 | 2026-12-26 | 96×96，32 色锁色 |
+| `assets/m3/portrait-mon3tr.png` | Pillow 半像素化（源图 PRTS Wiki `立绘_Mon3tr_1.png`） | 基于 PRTS 官方 Mon3tr 精英零立绘胸像裁剪并配深色底与 96 色量化制作的通讯头像 | 2026-12-26 | 96×96，96 色锁色，非商用二创 |
 | `assets/m3/priestess-stare.png` | Pillow 半像素化 + 色差扫描线 | 基于本仓库 `assets/prts-close.jpg` 制作的 PRTS 核心隐藏房微恐凝视彩蛋图 | 2026-12-26 | 480×270，40 色锁色 |
 
 ## 网上素材（官方 PRTS Wiki 同人非商用引用）

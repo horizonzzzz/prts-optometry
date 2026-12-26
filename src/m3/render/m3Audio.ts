@@ -37,6 +37,7 @@ export type M3SfxKind =
   | 'hurt'
   | 'recall'
   | 'fakeGoal'
+  | 'boxingBonk'
   | 'victory'
   | 'roomTransition'
   | 'priestessScare'
@@ -389,8 +390,10 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
           break;
         case 'unlock':
           [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((freq, idx) => {
-            playTone(audioCtx, { type: 'triangle', f0: freq, duration: 0.18, gain: 0.09, delay: idx * 0.065 });
+            playTone(audioCtx, { type: 'triangle', f0: freq, duration: 0.22, gain: 0.1, delay: idx * 0.065 });
           });
+          playTone(audioCtx, { type: 'sine', f0: 1046.5, duration: 0.42, gain: 0.08, delay: 0.28 });
+          playTone(audioCtx, { type: 'sine', f0: 1567.98, duration: 0.46, gain: 0.075, delay: 0.31 });
           break;
         case 'shopBuy':
           playTone(audioCtx, { type: 'sine', f0: 1046.5, duration: 0.07, gain: 0.08 });
@@ -412,6 +415,12 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
           break;
         case 'fakeGoal':
           playTone(audioCtx, { type: 'triangle', f0: 440, f1: 150, duration: 0.22, gain: 0.085 });
+          break;
+        case 'boxingBonk':
+          // 弹簧弹射 Boing + 卡通拳套重击 Bonk
+          playTone(audioCtx, { type: 'sawtooth', f0: 180, f1: 720, duration: 0.14, gain: 0.1 });
+          playTone(audioCtx, { type: 'square', f0: 260, f1: 95, duration: 0.16, gain: 0.11, delay: 0.05 });
+          playNoise(audioCtx, { duration: 0.11, gain: 0.085, filterType: 'bandpass', freq0: 1100, freq1: 320, delay: 0.04 });
           break;
         case 'victory':
           [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((freq, idx) => {

@@ -16368,6 +16368,80 @@
               ],
               "__worldX": 4528,
               "__worldY": 1408
+            },
+            {
+              "__identifier": "MimicCreature",
+              "__grid": [
+                78,
+                21
+              ],
+              "__pivot": [
+                0,
+                0
+              ],
+              "__tags": [
+                "combat",
+                "prank"
+              ],
+              "__tile": null,
+              "__smartColor": "#FBBF24",
+              "iid": "00000000-0000-4000-8000-500100000002",
+              "width": 20,
+              "height": 20,
+              "defUid": 78,
+              "px": [
+                1248,
+                332
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "kind",
+                  "__type": "String",
+                  "__value": "mimic_crate",
+                  "__tile": null,
+                  "defUid": 79,
+                  "realEditorValues": [
+                    {
+                      "id": "V_String",
+                      "params": [
+                        "mimic_crate"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "minX",
+                  "__type": "Int",
+                  "__value": 1200,
+                  "__tile": null,
+                  "defUid": 80,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        1200
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "maxX",
+                  "__type": "Int",
+                  "__value": 1392,
+                  "__tile": null,
+                  "defUid": 81,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        1392
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "__worldX": 4928,
+              "__worldY": 1372
             }
           ]
         },
@@ -17002,14 +17076,14 @@
                 {
                   "__identifier": "hint",
                   "__type": "String",
-                  "__value": "隐藏的 PRTS 核心",
+                  "__value": "PRTS 核心",
                   "__tile": null,
                   "defUid": 39,
                   "realEditorValues": [
                     {
                       "id": "V_String",
                       "params": [
-                        "隐藏的 PRTS 核心"
+                        "PRTS 核心"
                       ]
                     }
                   ]
@@ -20406,14 +20480,14 @@
                 {
                   "__identifier": "hint",
                   "__type": "String",
-                  "__value": "蒸汽管廊（需冲刺）",
+                  "__value": "蒸汽管廊",
                   "__tile": null,
                   "defUid": 39,
                   "realEditorValues": [
                     {
                       "id": "V_String",
                       "params": [
-                        "蒸汽管廊（需冲刺）"
+                        "蒸汽管廊"
                       ]
                     }
                   ]
@@ -30986,6 +31060,80 @@
               ],
               "__worldX": 10576,
               "__worldY": 272
+            },
+            {
+              "__identifier": "MimicCreature",
+              "__grid": [
+                82,
+                23
+              ],
+              "__pivot": [
+                0,
+                0
+              ],
+              "__tags": [
+                "combat",
+                "prank"
+              ],
+              "__tile": null,
+              "__smartColor": "#FBBF24",
+              "iid": "00000000-0000-4000-8000-500100000003",
+              "width": 20,
+              "height": 20,
+              "defUid": 78,
+              "px": [
+                1312,
+                364
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "kind",
+                  "__type": "String",
+                  "__value": "mimic_crate",
+                  "__tile": null,
+                  "defUid": 79,
+                  "realEditorValues": [
+                    {
+                      "id": "V_String",
+                      "params": [
+                        "mimic_crate"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "minX",
+                  "__type": "Int",
+                  "__value": 1168,
+                  "__tile": null,
+                  "defUid": 80,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        1168
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "maxX",
+                  "__type": "Int",
+                  "__value": 1488,
+                  "__tile": null,
+                  "defUid": 81,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        1488
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "__worldX": 10512,
+              "__worldY": 364
             }
           ]
         },
@@ -34766,6 +34914,80 @@
               ],
               "__worldX": 8832,
               "__worldY": 888
+            },
+            {
+              "__identifier": "MimicCreature",
+              "__grid": [
+                32,
+                23
+              ],
+              "__pivot": [
+                0,
+                0
+              ],
+              "__tags": [
+                "combat",
+                "prank"
+              ],
+              "__tile": null,
+              "__smartColor": "#FBBF24",
+              "iid": "00000000-0000-4000-8000-500100000001",
+              "width": 20,
+              "height": 20,
+              "defUid": 78,
+              "px": [
+                512,
+                364
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "kind",
+                  "__type": "String",
+                  "__value": "mimic_crate",
+                  "__tile": null,
+                  "defUid": 79,
+                  "realEditorValues": [
+                    {
+                      "id": "V_String",
+                      "params": [
+                        "mimic_crate"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "minX",
+                  "__type": "Int",
+                  "__value": 432,
+                  "__tile": null,
+                  "defUid": 80,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        432
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "maxX",
+                  "__type": "Int",
+                  "__value": 576,
+                  "__tile": null,
+                  "defUid": 81,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Int",
+                      "params": [
+                        576
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "__worldX": 7872,
+              "__worldY": 884
             }
           ]
         },

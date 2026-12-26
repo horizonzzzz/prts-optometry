@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { CatAnimKey } from '../core/animation';
 import { RULES } from '../core/rules';
+import { ABILITY_UNLOCKS, type AbilityUnlockId } from '../core/story';
 import type { Rect } from '../world/level';
 import type { ExitSide, MovingPlatformDef, RoomTheme, WorldRoom } from '../world/worldMap';
 import { ensureM3PixelTextures, TEX, TILE_FRAME, TILE_FRAME_COUNT } from './pixelTextures';
@@ -107,6 +108,7 @@ export type SceneVisuals = {
   spawnDoubleJumpFx(x: number, y: number, facing: 1 | -1): void;
   spawnDashFx(x: number, y: number, facing: 1 | -1, destreza?: boolean): void;
   spawnHitFx(x: number, y: number, absorbedByShield: boolean): void;
+  spawnAbilityUnlockFx(x: number, y: number, id: AbilityUnlockId): void;
   spawnElysiumRescueFx(): void;
   spawnThornsFx(): void;
   spawnClosureGiftFx(): void;
@@ -691,7 +693,7 @@ export function drawScene(
     vineSprites.push({ sprite: sp, baseX: vine.x, row: vine.y / RULES.tile });
     if (!vineHintPlaced && vine.y >= 160) {
       vineHintPlaced = true;
-      scene.add.text(vine.x + 8, vine.y - 12, 'W/S 攀爬', {
+      scene.add.text(vine.x + 8, vine.y - 12, '▲ 攀爬', {
         fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
         fontSize: '8px',
         fontStyle: 'bold',
@@ -1389,6 +1391,82 @@ export function drawScene(
     addSparkBurst(x, y - 10, color, 12, 110);
   }
 
+  function spawnAbilityUnlockFx(x: number, y: number, id: AbilityUnlockId) {
+    const def = ABILITY_UNLOCKS[id];
+    const palette = def.accent === 'cyan'
+      ? { main: THEME.cyanBright, hex: '#7dd3fc', bg: '#072236ee', r: 30, g: 112, b: 160 }
+      : def.accent === 'rose'
+        ? { main: THEME.closureRed, hex: '#fda4af', bg: '#380b18ee', r: 160, g: 48, b: 78 }
+        : { main: THEME.yellow, hex: '#fef08a', bg: '#2e2206ee', r: 156, g: 126, b: 24 };
+
+    const cy = y - 14;
+    if (!reducedMotion) {
+      scene.cameras.main.flash(240, palette.r, palette.g, palette.b, true);
+      scene.cameras.main.shake(180, 0.004);
+      const pillar = scene.add.rectangle(x, cy, 26, viewH * 2, palette.main, 0.28)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(20);
+      scene.tweens.add({
+        targets: pillar,
+        scaleX: 2.6,
+        alpha: 0,
+        duration: 520,
+        ease: 'Cubic.easeOut',
+        onComplete: () => pillar.destroy(),
+      });
+      const ringSpecs = [
+        { radius: 10, stroke: 3, color: palette.main, maxLife: 460, grow: 5.2 },
+        { radius: 14, stroke: 2, color: THEME.yellow, maxLife: 560, grow: 6.4 },
+        { radius: 8, stroke: 2, color: 0xffffff, maxLife: 340, grow: 4.0 },
+      ];
+      for (const spec of ringSpecs) {
+        const ring = scene.add.circle(x, cy, spec.radius)
+          .setStrokeStyle(spec.stroke, spec.color, 0.95)
+          .setDepth(21);
+        fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: spec.maxLife, grow: spec.grow });
+      }
+      addSparkBurst(x, cy, palette.main, 18, 138);
+      addSparkBurst(x, cy, THEME.yellow, 10, 96);
+    }
+
+    const callout = scene.add.text(x, cy - 28, `★ ${def.title} ${def.badge}`, {
+      fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
+      fontSize: '12px',
+      fontStyle: 'bold',
+      color: palette.hex,
+      backgroundColor: palette.bg,
+      padding: { x: 8, y: 4 },
+    }).setOrigin(0.5).setDepth(26);
+    if (reducedMotion) {
+      scene.time.delayedCall(1500, () => {
+        if (callout.active) callout.destroy();
+      });
+    } else {
+      callout.setScale(0.7);
+      scene.tweens.add({
+        targets: callout,
+        scaleX: 1.08,
+        scaleY: 1.08,
+        y: cy - 52,
+        duration: 280,
+        ease: 'Back.easeOut',
+        onComplete: () => {
+          scene.tweens.add({
+            targets: callout,
+            scaleX: 1,
+            scaleY: 1,
+            y: cy - 66,
+            alpha: 0,
+            delay: 1200,
+            duration: 460,
+            ease: 'Quad.easeIn',
+            onComplete: () => callout.destroy(),
+          });
+        },
+      });
+    }
+  }
+
   function hideElysium() {
     elysiumSprite?.setVisible(false);
     elysiumRope?.setVisible(false);
@@ -1457,7 +1535,7 @@ export function drawScene(
       return;
     }
     if (thornsTag) {
-      thornsTag.setText('DESTREZA // 血量+1 · 疾速冲刺').setColor('#ffd802');
+      thornsTag.setText('DESTREZA // 至高之术').setColor('#ffd802');
       scene.tweens.add({
         targets: thornsTag,
         y: thornsTag.y - 28,
@@ -1506,7 +1584,7 @@ export function drawScene(
 
   function revealFakeDoctor() {
     if (fakeDocSprite) fakeDocSprite.play('npc-fake-doctor-fall', true);
-    if (fakeDocTag) fakeDocTag.setText('PRANK // 博士纸板立牌!').setColor('#fb7185');
+    if (fakeDocTag) fakeDocTag.setText('DECOY // 博士纸板立牌!').setColor('#fb7185');
     if (reducedMotion || !level.fakeGoal) return;
     addSparkBurst(fakeDocPos.x, fakeDocPos.y, THEME.yellow, 12, 105);
     addSparkBurst(fakeDocPos.x, fakeDocPos.y, THEME.closureRed, 8, 85);
@@ -1528,7 +1606,7 @@ export function drawScene(
     if (!cp) return;
     cp.sprite.setFrame(String(TILE_FRAME.checkpointOn));
     cp.glow.setTint(THEME.green).setAlpha(0.55);
-    cp.label.setText(`${cp.code} · SAVED`).setColor('#4ade80');
+    cp.label.setText(`${cp.code} · SYNC`).setColor('#4ade80');
     addSparkBurst(cp.x, cp.y, THEME.green, 10, 85);
   }
 
@@ -1574,7 +1652,7 @@ export function drawScene(
     }
     if (fakeDocSprite && fakeDocTag && state.hitFakeGoal) {
       fakeDocSprite.setFrame(7);
-      fakeDocTag.setText('PRANK // 博士纸板立牌!').setColor('#fb7185');
+      fakeDocTag.setText('DECOY // 博士纸板立牌!').setColor('#fb7185');
     }
     if (prtsCoreTag && state.discoveredPrtsCore) {
       prtsCoreTag.setText('OVERRIDE // WATCHING').setColor('#ff8a95');
@@ -1583,7 +1661,7 @@ export function drawScene(
       if (state.activatedCheckpoints.has(idx)) {
         cp.sprite.setFrame(String(TILE_FRAME.checkpointOn));
         cp.glow.setTint(THEME.green).setAlpha(0.55);
-        cp.label.setText(`${cp.code} · SAVED`).setColor('#4ade80');
+        cp.label.setText(`${cp.code} · SYNC`).setColor('#4ade80');
       }
     });
     sanityPickups.forEach((item, idx) => {
@@ -1628,6 +1706,7 @@ export function drawScene(
     spawnDoubleJumpFx,
     spawnDashFx,
     spawnHitFx,
+    spawnAbilityUnlockFx,
     spawnElysiumRescueFx,
     spawnThornsFx,
     spawnClosureGiftFx,
