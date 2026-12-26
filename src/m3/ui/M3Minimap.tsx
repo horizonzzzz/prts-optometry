@@ -60,12 +60,14 @@ function renderMapSvg(
   playerNorm: Readonly<{ x: number; y: number }>,
   expanded: boolean,
 ) {
-  const cellW = expanded ? 62 : 20;
-  const cellH = expanded ? 48 : 16;
-  const gap = expanded ? 6 : 2.5;
-  const pad = expanded ? 12 : 5;
-  const totalW = pad * 2 + 8 * cellW + 7 * gap;
-  const totalH = pad * 2 + 4 * cellH + 3 * gap;
+  const maxGridX = Math.max(1, ...WORLD_ROOM_LIST.map((r) => r.gridX + r.gridW));
+  const maxGridY = Math.max(1, ...WORLD_ROOM_LIST.map((r) => r.gridY + r.gridH));
+  const cellW = expanded ? 46 : 13;
+  const cellH = expanded ? 46 : 14;
+  const gap = expanded ? 5 : 2;
+  const pad = expanded ? 12 : 4;
+  const totalW = pad * 2 + maxGridX * cellW + (maxGridX - 1) * gap;
+  const totalH = pad * 2 + maxGridY * cellH + (maxGridY - 1) * gap;
 
   const visited = new Set<RoomId>(run.visitedRooms);
   const adjacentUnknown = new Set<RoomId>();

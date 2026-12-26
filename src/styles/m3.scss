@@ -67,6 +67,8 @@
 }
 .m3-help summary { list-style: none; font-size: 18px; color: var(--m3-yellow); border-left-color: var(--m3-yellow); }
 .m3-tool--map { font-size: 16px; color: var(--m3-sky); border-left-color: var(--m3-sky); }
+.m3-tool--audio { font-size: 18px; color: var(--m3-green); border-left-color: var(--m3-green); }
+.m3-tool--muted { color: var(--m3-dim); border-left-color: var(--m3-red); opacity: .78; }
 
 // PRTS 迷雾战术小地图（左上角工具栏下方）与展开大地图
 .m3-minimap {
@@ -104,19 +106,19 @@
 }
 .m3-map-svg {
   display: block;
-  width: 158px;
+  width: 214px;
   height: auto;
 }
 .m3-map-svg--expanded {
-  width: min(520px, 84vw);
-  max-height: 52vh;
+  width: min(760px, 88vw);
+  max-height: 46vh;
   background: #080d12;
   border: 1px solid var(--m3-line);
   padding: 6px;
 }
 .m3-map-player { animation: m3-boost-pulse 1.5s ease-in-out infinite; }
 .m3-map-modal { z-index: 6; }
-.m3-map-modal__panel { width: min(620px, 94vw); gap: 10px; padding: 16px 20px; }
+.m3-map-modal__panel { width: min(820px, 95vw); gap: 10px; padding: 16px 20px; }
 .m3-map-modal__head {
   display: flex;
   align-items: center;
@@ -146,7 +148,7 @@
 .m3-map-stats strong { font-size: 14px; }
 @media (max-height: 440px) {
   .m3-minimap { top: max(54px, calc(env(safe-area-inset-top) + 46px)); padding: 4px 5px; }
-  .m3-map-svg { width: 126px; }
+  .m3-map-svg { width: 168px; }
   .m3-minimap__hint { display: none; }
 }
 .m3-help summary::-webkit-details-marker { display: none; }

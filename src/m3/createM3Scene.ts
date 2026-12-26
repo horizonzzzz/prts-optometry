@@ -73,7 +73,7 @@ import {
   NPC_SHEET_KEY,
   type SceneVisuals,
 } from './render/drawScene';
-import { playPriestessSting } from './render/prtsHorrorAudio';
+import { createM3Audio } from './render/m3Audio';
 import { THEME } from './render/theme';
 import { overlaps } from './world/level';
 import {
@@ -101,7 +101,9 @@ export type M3SceneSnapshot = Readonly<{
 export type M3Scene = {
   retry(): void;
   restartFull?(): void;
-  setPaused?(paused: boolean): void;
+  setPaused?(paused: boolean, reason?: 'map' | 'shop'): void;
+  unlockAudio?(): void;
+  setMuted?(muted: boolean): void;
   buyItem?(itemId: ShopItemId): ShopPurchaseResult;
   destroy(): void;
 };
@@ -199,6 +201,7 @@ export function createM3Scene(
     let storyFeed: StoryFeed = createStoryFeed();
     let elapsedMs = 0;
     let prtsScareAt: number | undefined;
+    const audio = createM3Audio(reducedMotion);
     const collectedSanity = new Set<string>();
     const collectedShield = new Set<string>();
     const activatedCheckpoints = new Set<string>();
@@ -223,6 +226,7 @@ export function createM3Scene(
       private transitionLockMs = 0;
       private transitioning = false;
       private wasGrounded = false;
+      private hasSteppedOnce = false;
       private groundedOnMoving = false;
       private nearClosure = false;
       private nearVine = false;
@@ -288,11 +292,13 @@ export function createM3Scene(
           this.transitionLockMs = TRANSITION_LOCK_MS;
           this.transitioning = false;
           this.wasGrounded = false;
+          this.hasSteppedOnce = false;
           this.groundedOnMoving = false;
           this.nearClosure = false;
           this.nearVine = false;
           this.springCooldowns = level.springs.map(() => 0);
           this.loop.reset();
+          audio.setRoomTheme(this.room.theme);
 
           const world = this.physics.world;
           world.forceX = false;
@@ -383,6 +389,7 @@ export function createM3Scene(
               if (runtime && runtime.state === 'intact') {
                 runtime.state = 'shaking';
                 runtime.timerMs = DECOY_COLLAPSE_MS;
+                audio.playSfx('decoyShake');
                 this.triggerNarrative('decoy_trap');
               }
             },
@@ -407,6 +414,7 @@ export function createM3Scene(
                 this.movement.cut = true;
                 this.movement.hold = RULES.holdFrames;
                 this.visuals.revealInvisible(idx);
+                audio.playSfx('invisibleBonk');
                 this.triggerNarrative('invisible_trap');
               }
             },
@@ -492,15 +500,21 @@ export function createM3Scene(
             resolve({
               retry: () => activeSceneRef?.retry(false),
               restartFull: () => activeSceneRef?.retry(true),
-              setPaused: (nextPaused: boolean) => {
+              setPaused: (nextPaused: boolean, reason?: 'map' | 'shop') => {
                 paused = nextPaused;
                 if (nextPaused) {
                   input.clear();
                   activeSceneRef?.clearClock();
+                  audio.setDucked(true, reason === 'shop' ? 0.78 : 0.35);
+                } else {
+                  audio.setDucked(false);
                 }
               },
+              unlockAudio: () => audio.unlock(),
+              setMuted: (nextMuted: boolean) => audio.setMuted(nextMuted),
               buyItem: (itemId: ShopItemId) => {
                 const res = buyShopItem(run, itemId);
+                audio.playSfx(res.bought ? 'shopBuy' : 'shopFail');
                 if (res.bought) {
                   run = res.run;
                   activeSceneRef?.emitSnapshot(true);
@@ -510,6 +524,7 @@ export function createM3Scene(
               destroy: () => {
                 disposed = true;
                 input.clear();
+                audio.destroy();
                 game.destroy(true);
               },
             });
@@ -593,6 +608,7 @@ export function createM3Scene(
       private transitionToRoom(targetRoom: RoomId, targetSpawn: Readonly<{ x: number; y: number }>) {
         if (this.transitioning) return;
         this.transitioning = true;
+        audio.playSfx('roomTransition');
         const facing = this.movement.facing;
         this.body.setVelocity(0, 0);
         this.body.setAllowGravity(false);
@@ -634,6 +650,7 @@ export function createM3Scene(
             decoy.state = 'broken';
             decoy.body.enable = false;
             visual.sprite.setVisible(false);
+            audio.playSfx('decoyBreak');
             this.visuals.spawnDecoyBreakFx(visual.baseX, visual.baseY);
           } else if (!reducedMotion) {
             const jitter = Math.sin(decoy.timerMs * 0.14) * 2;
@@ -653,6 +670,7 @@ export function createM3Scene(
               trap.state = 'warning';
               trap.timerMs = FALLING_WARN_MS;
               visual.glow.setAlpha(0.75);
+              audio.playSfx('fallingWarn');
               this.triggerNarrative('falling_trap');
             }
           } else if (trap.state === 'warning') {
@@ -687,10 +705,13 @@ export function createM3Scene(
         this.visuals.spawnHitFx(px, py, result.absorbedByShield);
 
         if (result.recalled) {
+          audio.playSfx('recall');
+          audio.setDucked(true, 0.4);
           input.clear();
           this.emitSnapshot(true);
           return;
         }
+        audio.playSfx(result.absorbedByShield ? 'shieldBlock' : 'hurt');
         this.invulnTimerMs = RULES.invulnMs;
         this.knockbackTimerMs = KNOCKBACK_MS;
         const pushDir = px < sourceX ? -1 : 1;
@@ -707,6 +728,9 @@ export function createM3Scene(
         const level = this.room.level;
         const roomId = this.room.id;
         const prevAirJumpUsed = this.movement.airJumpUsed;
+        const prevDashing = this.movement.dashTimer > 0;
+        const prevClimbing = this.movement.climbing;
+        const prevVy = this.body.velocity.y;
         const groundedBefore = this.body.blocked.down || this.body.touching.down || this.groundedOnMoving;
         const windActive = this.isWindActive();
         const windFactor = run.hasWindBoots ? 0.5 : 1;
@@ -755,7 +779,18 @@ export function createM3Scene(
         );
         this.movement = decision.state;
         const justAirJumped = !prevAirJumpUsed && this.movement.airJumpUsed;
+        const justDashed = !prevDashing && decision.dashing;
+        const justGroundJumped = !justAirJumped && !decision.dashing && !decision.climbing
+          && decision.vy <= -RULES.jump * 60 + 1 && prevVy > -RULES.jump * 60 + 40
+          && (groundedBefore || prevClimbing || this.movement.hold <= 1);
+        if (justGroundJumped) {
+          audio.playSfx('jump');
+        }
+        if (justDashed) {
+          audio.playSfx('dash');
+        }
         if (justAirJumped) {
+          audio.playSfx('doubleJump');
           this.visuals.spawnDoubleJumpFx(
             this.body.x + RULES.bodyWidth / 2,
             this.body.y + RULES.bodyHeight,
@@ -818,9 +853,11 @@ export function createM3Scene(
         const groundedAfter = this.body.blocked.down || this.body.touching.down || this.groundedOnMoving;
         const justLanded = !this.wasGrounded && groundedAfter;
         if (justLanded) {
+          if (this.hasSteppedOnce) audio.playSfx('land');
           this.visuals.spawnLandDust(this.body.x + RULES.bodyWidth / 2, this.body.y + RULES.bodyHeight);
         }
         this.wasGrounded = groundedAfter;
+        this.hasSteppedOnce = true;
 
         this.stepDecoys(RULES.stepMs);
 
@@ -844,6 +881,7 @@ export function createM3Scene(
             this.movement.cut = true;
             this.body.setAllowGravity(true);
             this.body.setVelocityY(-RULES.springJump * 60);
+            audio.playSfx('spring');
             this.visuals.triggerSpringFx(idx);
           }
         });
@@ -873,6 +911,7 @@ export function createM3Scene(
               activatedCheckpoints.add(cpKey);
               run = activateRoomCheckpoint(run, globalIdx, roomId, pos);
               this.visuals.activateCheckpointVisual(idx);
+              audio.playSfx('checkpoint');
               if (firstTime) this.triggerNarrative('checkpoint');
               this.emitSnapshot(true);
             }
@@ -889,6 +928,7 @@ export function createM3Scene(
             run = res.run;
             collectedSanity.add(key);
             this.visuals.collectPickupVisual('sanity', idx);
+            audio.playSfx('pickup');
             this.triggerNarrative('sanity_pickup');
           }
         });
@@ -901,6 +941,7 @@ export function createM3Scene(
           if (overlaps(rect, zone)) {
             run = grantShield(run);
             collectedShield.add(key);
+            audio.playSfx('pickup');
             this.visuals.collectPickupVisual('shield', idx);
           }
         });
@@ -913,6 +954,7 @@ export function createM3Scene(
           if (overlaps(rect, zone)) {
             run = collectOriginiteById(run, key);
             this.visuals.collectPickupVisual('originite', idx);
+            audio.playSfx('originite');
             this.triggerNarrative('originite_pickup');
           }
         });
@@ -924,6 +966,7 @@ export function createM3Scene(
           const zone = { x: item.x - 4, y: item.y - 8, width: item.width + 8, height: item.height + 10 };
           if (overlaps(rect, zone)) {
             run = collectLmdById(run, key);
+            audio.playSfx('lmd');
             this.visuals.collectPickupVisual('lmd', idx);
           }
         });
@@ -941,6 +984,7 @@ export function createM3Scene(
           if (!run.rescuedElysium && overlaps(rect, elysiumZone)) {
             run = unlockDoubleJump(run);
             this.visuals.spawnElysiumRescueFx();
+            audio.playSfx('unlock');
             this.triggerNarrative('elysium_rescue');
           }
         }
@@ -956,6 +1000,7 @@ export function createM3Scene(
           if (!run.metThorns && overlaps(rect, thornsZone)) {
             run = markThornsMet(run);
             this.visuals.spawnThornsFx();
+            audio.playSfx('unlock');
             this.triggerNarrative('thorns_cameo');
           }
         }
@@ -968,13 +1013,14 @@ export function createM3Scene(
           this.visuals.setClosurePromptVisible(this.nearClosure);
           const closureZone = {
             x: level.closure.x - 24,
-            y: level.closure.y - 36,
+            y: level.closure.y - 80,
             width: level.closure.width + 48,
-            height: level.closure.height + 40,
+            height: level.closure.height + 84,
           };
           if (!run.metClosure && overlaps(rect, closureZone)) {
             run = unlockClosureGear(run);
             this.visuals.spawnClosureGiftFx();
+            audio.playSfx('unlock');
             this.triggerNarrative('closure_gift');
           }
         } else {
@@ -987,7 +1033,7 @@ export function createM3Scene(
           if (distToCore < 74) {
             run = markPrtsCoreDiscovered(run);
             prtsScareAt = Date.now();
-            playPriestessSting(reducedMotion);
+            audio.playSfx('priestessScare');
             this.visuals.triggerPrtsCoreScareFx();
             this.triggerNarrative('prts_core_scare');
             this.emitSnapshot(true);
@@ -1005,6 +1051,7 @@ export function createM3Scene(
           if (overlaps(rect, fakeZone)) {
             run = markFakeGoalHit(run);
             this.visuals.revealFakeDoctor();
+            audio.playSfx('fakeGoal');
             this.triggerNarrative('fake_doctor');
           }
         }
@@ -1012,6 +1059,8 @@ export function createM3Scene(
         // 1. 坠入非通道深渊：直接触发凯尔希回收
         const fellInPit = this.body.y > level.height - 4;
         if (fellInPit) {
+          audio.playSfx('recall');
+          audio.setDucked(true, 0.4);
           input.clear();
           run = finishStep(run, true, false);
           this.emitSnapshot(true);
@@ -1059,6 +1108,8 @@ export function createM3Scene(
           input.clear();
           run = next;
           if (next.status === 'complete') {
+            audio.playSfx('victory');
+            audio.setDucked(true, 0.45);
             this.triggerNarrative('goal_doctor');
           }
           this.emitSnapshot(true);
@@ -1070,6 +1121,7 @@ export function createM3Scene(
       retry(fullReset: boolean) {
         const wasComplete = run.status === 'complete';
         this.clearClock();
+        audio.setDucked(false);
 
         if (fullReset || wasComplete) {
           run = createRun(TOTAL_ORIGINITE_COUNT);

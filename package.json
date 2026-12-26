@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "npm run build && wrangler dev",
     "test": "vitest run",
+    "validate:m3": "node scripts/validate-m3-world.mjs --strict",
     "typecheck": "tsc -b --pretty false",
     "deploy": "npm run build && wrangler deploy"
   },

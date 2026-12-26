@@ -106,6 +106,8 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
     retry: vi.fn(),
     restartFull: vi.fn(),
     setPaused: vi.fn(),
+    unlockAudio: vi.fn(),
+    setMuted: vi.fn(),
     buyItem: vi.fn((itemId) => {
       const res = buyShopItem(currentRun, itemId);
       currentRun = res.run;
@@ -136,13 +138,24 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   const minimapBtn = container.querySelector<HTMLButtonElement>('.m3-minimap')!;
   await act(async () => minimapBtn.click());
   expect(container.querySelector('.m3-map-modal')).not.toBeNull();
-  expect(scene.setPaused).toHaveBeenLastCalledWith(true);
+  expect(scene.setPaused).toHaveBeenLastCalledWith(true, 'map');
   const area = container.querySelector<HTMLElement>('.m3-play')!;
   await act(async () => {
     area.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', bubbles: true }));
   });
   expect(container.querySelector('.m3-map-modal')).toBeNull();
-  expect(scene.setPaused).toHaveBeenLastCalledWith(false);
+  expect(scene.setPaused).toHaveBeenLastCalledWith(false, 'map');
+
+  // 静音按钮切换音频状态且不推进游戏流程
+  const muteBtn = container.querySelector<HTMLButtonElement>('.m3-tool--audio')!;
+  expect(muteBtn.getAttribute('aria-pressed')).toBe('false');
+  await act(async () => muteBtn.click());
+  expect(muteBtn.getAttribute('aria-pressed')).toBe('true');
+  expect(scene.setMuted).toHaveBeenLastCalledWith(true);
+  await act(async () => muteBtn.click());
+  expect(muteBtn.getAttribute('aria-pressed')).toBe('false');
+  expect(scene.setMuted).toHaveBeenLastCalledWith(false);
+  expect(scene.unlockAudio).toHaveBeenCalled();
 
   // 靠近可露希尔时显示商店按钮，支持点击与 E 键打开并购买道具
   currentRun = { ...unlockClosureGear(unlockDoubleJump(createRun())), lmd: 500 };
@@ -152,7 +165,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   expect(shopBtn.textContent).toContain('可露希尔商店');
   await act(async () => shopBtn.click());
   expect(container.querySelector('.m3-shop-modal')).not.toBeNull();
-  expect(scene.setPaused).toHaveBeenLastCalledWith(true);
+  expect(scene.setPaused).toHaveBeenLastCalledWith(true, 'shop');
   const buyButtons = container.querySelectorAll<HTMLButtonElement>('.m3-shop-card__btn--ready');
   expect(buyButtons.length).toBeGreaterThan(0);
   await act(async () => buyButtons[0].click());
@@ -161,7 +174,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
     area.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', bubbles: true }));
   });
   expect(container.querySelector('.m3-shop-modal')).toBeNull();
-  expect(scene.setPaused).toHaveBeenLastCalledWith(false);
+  expect(scene.setPaused).toHaveBeenLastCalledWith(false, 'shop');
 
   // 触发 PRTS 核心隐藏房普瑞赛斯微恐闪现
   await act(async () => report(snap(

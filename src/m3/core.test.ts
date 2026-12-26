@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createCatAnimState, updateCatAnim } from './core/animation';
+import { computeCrossfadeGains, getRoomBgmTrack, getTrackBaseVolume } from './core/audioPlan';
 import { createInput, KEY_ACTIONS, type InputFrame } from './core/input';
 import { createFixedLoop } from './core/loop';
 import { createMovement, decideMovement, type MovementOptions } from './core/movement';
@@ -42,6 +43,7 @@ import {
   type WorldRoom,
 } from './world/worldMap';
 import { SANDBOX, SANDBOX_ROWS } from './world/sandbox';
+import { validateWorld } from './world/validateWorld';
 
 const idle: InputFrame = {
   left: false, right: false, up: false, down: false, jump: false, pressed: false, released: false,
@@ -807,55 +809,55 @@ describe('M3 thirteen-room metroidvania world', () => {
     }
     expect(WORLD_ROOMS.med_corridor).toMatchObject({
       title: 'MED-01 · 医务室逃脱廊', shortLabel: '医务室', theme: 'infirmary',
-      gridX: 0, gridY: 2, gridW: 2, gridH: 1,
+      gridX: 0, gridY: 1, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.central_hub).toMatchObject({
       title: 'HUB-02 · 主枢纽气闸', shortLabel: '主枢纽', theme: 'interior',
-      gridX: 2, gridY: 1, gridW: 2, gridH: 2,
+      gridX: 2, gridY: 1, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.greenhouse).toMatchObject({
       title: 'GRN-03 · 温室种植区', shortLabel: '温室', theme: 'greenhouse',
-      gridX: 0, gridY: 1, gridW: 2, gridH: 1, enterStory: 'greenhouse_enter', hasWind: false,
+      gridX: 2, gridY: 0, gridW: 2, gridH: 1, enterStory: 'greenhouse_enter', hasWind: false,
     });
     expect(WORLD_ROOMS.signal_shaft).toMatchObject({
       title: 'SIG-04 · 信号天线井', shortLabel: '信号井', theme: 'hangar',
-      gridX: 4, gridY: 2, gridW: 2, gridH: 1,
+      gridX: 4, gridY: 1, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.lower_cargo).toMatchObject({
       title: 'CGO-05 · 下层货舱', shortLabel: '下层货舱', theme: 'cargo',
-      gridX: 2, gridY: 3, gridW: 2, gridH: 1,
+      gridX: 4, gridY: 2, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.closure_workshop).toMatchObject({
       title: 'SHP-06 · 可露希尔工坊', shortLabel: '工坊', theme: 'workshop',
-      gridX: 4, gridY: 3, gridW: 2, gridH: 1,
-    });
-    expect(WORLD_ROOMS.reactor_conduit).toMatchObject({
-      title: 'PIPE-10 · 反应堆管路井', shortLabel: '管路井', theme: 'pipeway',
-      gridX: 6, gridY: 3, gridW: 2, gridH: 1, enterStory: 'pipeway_enter',
-    });
-    expect(WORLD_ROOMS.command_deck).toMatchObject({
-      title: 'CMD-08 · 舰桥指挥甲板', shortLabel: '指挥甲板', theme: 'command',
-      gridX: 6, gridY: 2, gridW: 2, gridH: 1, enterStory: 'command_enter',
-    });
-    expect(WORLD_ROOMS.training_room).toMatchObject({
-      title: 'TRN-09 · 至高之术训练室', shortLabel: '训练室', theme: 'training',
-      gridX: 6, gridY: 1, gridW: 2, gridH: 1, enterStory: 'training_enter',
+      gridX: 6, gridY: 1, gridW: 2, gridH: 1,
     });
     expect(WORLD_ROOMS.pipeway).toMatchObject({
       title: 'STM-11 · 蒸汽管廊', shortLabel: '蒸汽管廊', theme: 'pipeway',
-      gridX: 4, gridY: 1, gridW: 2, gridH: 1,
+      gridX: 8, gridY: 1, gridW: 2, gridH: 1,
+    });
+    expect(WORLD_ROOMS.reactor_conduit).toMatchObject({
+      title: 'PIPE-10 · 反应堆管路井', shortLabel: '管路井', theme: 'pipeway',
+      gridX: 8, gridY: 2, gridW: 2, gridH: 1, enterStory: 'pipeway_enter',
+    });
+    expect(WORLD_ROOMS.command_deck).toMatchObject({
+      title: 'CMD-08 · 舰桥指挥甲板', shortLabel: '指挥甲板', theme: 'command',
+      gridX: 10, gridY: 1, gridW: 2, gridH: 1, enterStory: 'command_enter',
+    });
+    expect(WORLD_ROOMS.training_room).toMatchObject({
+      title: 'TRN-09 · 至高之术训练室', shortLabel: '训练室', theme: 'training',
+      gridX: 10, gridY: 0, gridW: 2, gridH: 1, enterStory: 'training_enter',
     });
     expect(WORLD_ROOMS.sunlit_west).toMatchObject({
       title: 'UPPERDECK-08 · 露天阳光甲板', shortLabel: '阳光甲板', theme: 'sunlit',
-      gridX: 2, gridY: 0, gridW: 2, gridH: 1, enterStory: 'sunlit_deck', hasWind: true,
+      gridX: 12, gridY: 0, gridW: 2, gridH: 1, enterStory: 'sunlit_deck', hasWind: true,
     });
     expect(WORLD_ROOMS.sunlit_bow).toMatchObject({
       title: 'BOW-12 · 舰首晴空吊臂', shortLabel: '舰首吊臂', theme: 'sunlit',
-      gridX: 4, gridY: 0, gridW: 2, gridH: 1, hasWind: true,
+      gridX: 14, gridY: 0, gridW: 2, gridH: 1, hasWind: true,
     });
     expect(WORLD_ROOMS.prts_core).toMatchObject({
       title: 'PRTS-00 · 底层核心', shortLabel: 'PRTS 核心', theme: 'prts_core',
-      gridX: 0, gridY: 3, gridW: 2, gridH: 1, secret: true, enterStory: 'prts_core_enter',
+      gridX: 2, gridY: 2, gridW: 2, gridH: 1, secret: true, enterStory: 'prts_core_enter',
     });
     expect(roomList.filter((room) => room.secret).map((room) => room.id)).toEqual(['prts_core']);
 
@@ -914,12 +916,24 @@ describe('M3 thirteen-room metroidvania world', () => {
     expect(WORLD_ROOMS.command_deck.level.lmdPickups.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('keeps minimap grid cells inside 8×4, non-overlapping and touching at every exit', () => {
+  it('keeps minimap grid arranged as a long 16×3 left-to-right corridor, non-overlapping and touching at every exit', () => {
+    const maxGridX = Math.max(...roomList.map((r) => r.gridX + r.gridW));
+    const maxGridY = Math.max(...roomList.map((r) => r.gridY + r.gridH));
+    expect(maxGridX).toBe(16);
+    expect(maxGridY).toBe(3);
+    // 主线进度整体从左往右推进：医务室 -> 主枢纽 -> 信号井 -> 工坊 -> 管廊 -> 指挥/训练 -> 阳光甲板 -> 舰首
+    expect(WORLD_ROOMS.med_corridor.gridX).toBeLessThan(WORLD_ROOMS.central_hub.gridX);
+    expect(WORLD_ROOMS.central_hub.gridX).toBeLessThan(WORLD_ROOMS.signal_shaft.gridX);
+    expect(WORLD_ROOMS.signal_shaft.gridX).toBeLessThan(WORLD_ROOMS.closure_workshop.gridX);
+    expect(WORLD_ROOMS.closure_workshop.gridX).toBeLessThan(WORLD_ROOMS.pipeway.gridX);
+    expect(WORLD_ROOMS.pipeway.gridX).toBeLessThan(WORLD_ROOMS.command_deck.gridX);
+    expect(WORLD_ROOMS.training_room.gridX).toBeLessThan(WORLD_ROOMS.sunlit_west.gridX);
+    expect(WORLD_ROOMS.sunlit_west.gridX).toBeLessThan(WORLD_ROOMS.sunlit_bow.gridX);
     for (const room of roomList) {
       expect(room.gridX).toBeGreaterThanOrEqual(0);
       expect(room.gridY).toBeGreaterThanOrEqual(0);
-      expect(room.gridX + room.gridW).toBeLessThanOrEqual(8);
-      expect(room.gridY + room.gridH).toBeLessThanOrEqual(4);
+      expect(room.gridX + room.gridW).toBeLessThanOrEqual(16);
+      expect(room.gridY + room.gridH).toBeLessThanOrEqual(3);
       for (const other of roomList) {
         if (other === room) continue;
         const overlapX = room.gridX < other.gridX + other.gridW && room.gridX + room.gridW > other.gridX;
@@ -981,11 +995,7 @@ describe('M3 thirteen-room metroidvania world', () => {
       expect(room.exits.length).toBeGreaterThan(0);
       expect(allGraph.get(room.id)!.size).toBeGreaterThan(0);
     }
-    expect(exitsOf(WORLD_ROOMS.central_hub, (exit) => exit.id === 'east_high')[0]).toMatchObject({ requiresDash: true, targetRoom: 'pipeway' });
-    expect(exitsOf(WORLD_ROOMS.central_hub, (exit) => exit.id === 'north')[0]).toMatchObject({ requiresDash: true, targetRoom: 'sunlit_west' });
-    expect(exitsOf(WORLD_ROOMS.signal_shaft, (exit) => exit.id === 'east')[0]).toMatchObject({ requiresDash: true, targetRoom: 'command_deck' });
-    expect(exitsOf(WORLD_ROOMS.closure_workshop, (exit) => exit.id === 'east')[0]).toMatchObject({ requiresDash: true, targetRoom: 'reactor_conduit' });
-    expect(exitsOf(WORLD_ROOMS.pipeway, (exit) => exit.id === 'north')[0]).toMatchObject({ requiresDash: true, targetRoom: 'sunlit_bow' });
+    expect(exitsOf(WORLD_ROOMS.closure_workshop, (exit) => exit.id === 'east')[0]).toMatchObject({ requiresDash: true, targetRoom: 'pipeway' });
     expect(exitsOf(WORLD_ROOMS.lower_cargo, (exit) => exit.id === 'west_secret')[0]).toMatchObject({
       hidden: true, targetRoom: 'prts_core', side: 'left',
     });
@@ -1098,24 +1108,55 @@ describe('M3 thirteen-room metroidvania world', () => {
     }
   });
 
-  it('keeps every dash-locked chasm exactly 19 tiles wide', () => {
-    const chasms: ReadonlyArray<{ roomId: RoomId; row: number; start: number }> = [
-      { roomId: 'central_hub', row: 11, start: 25 },
-      { roomId: 'central_hub', row: 11, start: 52 },
-      { roomId: 'signal_shaft', row: 24, start: 73 },
-      { roomId: 'closure_workshop', row: 24, start: 73 },
-      { roomId: 'training_room', row: 24, start: 60 },
-      { roomId: 'pipeway', row: 24, start: 60 },
-      { roomId: 'sunlit_west', row: 24, start: 76 },
-      { roomId: 'sunlit_bow', row: 24, start: 66 },
+  it('uses an 11-tile low-ceiling open-abyss dash gate in closure_workshop and 14-tile open-abyss dash chasms later', () => {
+    // 可露希尔工坊：防爆隔墙（rows 0..19，cols 60..74，下方 4 格净空）+ 11 格无底深渊（cols 62..72，176px）
+    const workshop = WORLD_ROOM_ROW_MAP.closure_workshop;
+    for (let r = 0; r <= 19; r += 1) {
+      expect(workshop[r].slice(60, 75)).toBe('#'.repeat(15));
+    }
+    for (let r = 20; r <= 23; r += 1) {
+      expect(workshop[r].slice(60, 75)).toBe('.'.repeat(15));
+    }
+    expect(workshop[24].slice(62, 73)).toBe('.'.repeat(11));
+    expect(workshop[26].slice(62, 73)).toBe('.'.repeat(11));
+    expect(workshop[24][61]).toBe('#');
+    expect(workshop[24][73]).toBe('#');
+
+    // 后续冲刺深渊统一为 14 格（224px）无底深渊，无底层尖刺防护盾弹跳逃课
+    const openChasms: ReadonlyArray<{ roomId: RoomId; row: number; start: number }> = [
+      { roomId: 'training_room', row: 24, start: 54 },
+      { roomId: 'sunlit_west', row: 24, start: 74 },
+      { roomId: 'sunlit_bow', row: 24, start: 74 },
     ];
-    for (const { roomId, row, start } of chasms) {
-      const gap = WORLD_ROOM_ROW_MAP[roomId][row].slice(start, start + 19);
-      expect(gap).toHaveLength(19);
-      expect(gap).toMatch(/^[.^]+$/);
-      expect(WORLD_ROOM_ROW_MAP[roomId][row][start - 1]).not.toBe('.');
-      expect(WORLD_ROOM_ROW_MAP[roomId][row][start + 19]).not.toBe('.');
-      expect((19 * RULES.tile)).toBe(304);
+    for (const { roomId, row, start } of openChasms) {
+      const rows = WORLD_ROOM_ROW_MAP[roomId];
+      expect(rows[row].slice(start, start + 14)).toBe('.'.repeat(14));
+      expect(rows[26].slice(start, start + 14)).toBe('.'.repeat(14));
+      expect(rows[row][start - 1]).not.toBe('.');
+      expect(rows[row][start + 14]).not.toBe('.');
+    }
+  });
+
+  it('passes full 4-layer physics validation with zero softlocks, zero fake decoys and zero clutter', () => {
+    const report = validateWorld();
+    expect(report.errors).toEqual([]);
+    expect(report.warnings).toEqual([]);
+    // base: 未救极境前可探索 5 房（含底层密道），不可越过 8 格二段跳隔墙或进入温室
+    expect(new Set(report.reachableRoomsByTier.base)).toEqual(new Set<RoomId>([
+      'med_corridor', 'central_hub', 'signal_shaft', 'lower_cargo', 'prts_core',
+    ]));
+    // dj: 拿到二段跳后可安全进出温室并到达可露希尔工坊，但物理上绝不可越过防爆隔墙冲刺通道
+    expect(new Set(report.reachableRoomsByTier.dj)).toEqual(new Set<RoomId>([
+      'med_corridor', 'central_hub', 'greenhouse', 'signal_shaft', 'lower_cargo', 'prts_core', 'closure_workshop',
+    ]));
+    expect(report.softlockedSurfacesByRoom.greenhouse.dj).toEqual([]);
+    // dash: 拿到冲刺后全部 13 房、全部实体可达且零软锁
+    expect(report.reachableRoomsByTier.dash).toHaveLength(13);
+    for (const room of roomList) {
+      expect(report.softlockedSurfacesByRoom[room.id].base).toEqual([]);
+      expect(report.softlockedSurfacesByRoom[room.id].dj).toEqual([]);
+      expect(report.softlockedSurfacesByRoom[room.id].dash).toEqual([]);
+      expect(report.deadPlatformsByRoom[room.id]).toEqual([]);
     }
   });
 
@@ -1270,44 +1311,80 @@ describe('M3 world physical reachability', () => {
     expect(travelAtRise(windShort, 0)).toBeGreaterThan(3 * RULES.tile);
   });
 
-  it('strictly blocks 19-tile dash gaps against optimal double-jump-only attempts, while dash clears them', () => {
+  it('blocks the low-ceiling 11-tile dash gate against double-jump-only while letting casual jump+dash clear it', () => {
     const ledgeRise = 8 * RULES.tile;
     expect(maxRise(simulateJump())).toBeLessThan(ledgeRise);
     const dj = simulateJump({ hasDoubleJump: true, secondJumpAt: 18 });
     expect(maxRise(dj)).toBeGreaterThan(ledgeRise);
 
-    const dashGapPx = 19 * RULES.tile;
+    // 低净空（4 格 = 64px）下的平地水平模拟：天花板顶到 y = -38px（4*16 - 26）
+    const maxHeadRise = 4 * RULES.tile - RULES.bodyHeight;
+    const simTunnel = (opts: { hasDJ: boolean; hasDash: boolean; djAt: number | null; dashAt: number | null }) => {
+      let state = createMovement();
+      let x = 0;
+      let y = 0;
+      let vy = 0;
+      for (let f = 0; f < 160; f += 1) {
+        const isJ2 = opts.hasDJ && opts.djAt !== null && f === opts.djAt;
+        const jumpHeld = f < 20 || (opts.djAt !== null && f >= opts.djAt && f < opts.djAt + 20);
+        const dashPressed = opts.hasDash && opts.dashAt !== null && f === opts.dashAt;
+        const res = decideMovement(
+          state,
+          { ...idle, right: true, jump: jumpHeld, pressed: f === 0 || isJ2, dash: dashPressed, dashPressed },
+          f === 0,
+          vy,
+          opts.hasDJ,
+          { hasDash: opts.hasDash },
+        );
+        state = res.state;
+        if (res.dashing) {
+          vy = 0;
+        } else {
+          vy = Math.min(res.vy + RULES.gravity * 60, RULES.maxFall * 60);
+          y += vy / 60;
+        }
+        if (y < -maxHeadRise) {
+          y = -maxHeadRise;
+          if (vy < 0) vy = 0;
+          state.cut = true;
+          state.hold = RULES.holdFrames;
+        }
+        x += res.vx / 60;
+        if (f > 2 && y >= 0) return x;
+      }
+      return x;
+    };
+
+    const gatePx = 11 * RULES.tile; // 176px
     const coyoteBonus = 4 * RULES.runSpeed + RULES.bodyWidth;
-
-    // 穷举所有合法的二段跳起跳时机（含土狼跳+碰撞盒宽），证明纯二段跳绝对跨不过 19 格平地与 19 格抬升 2 格断崖
-    let optimalDjFlat = 0;
-    let optimalDjRise32 = 0;
-    for (let secondAt = 6; secondAt <= 60; secondAt += 1) {
-      const pts = simulateJump({ hasDoubleJump: true, secondJumpAt: secondAt });
-      const flat = travelAtRise(pts, 0);
-      const rise32 = travelAtRise(pts, 2 * RULES.tile);
-      if (Number.isFinite(flat)) optimalDjFlat = Math.max(optimalDjFlat, flat);
-      if (Number.isFinite(rise32)) optimalDjRise32 = Math.max(optimalDjRise32, rise32);
+    let optimalDjUnderCeiling = 0;
+    for (let secondAt = 2; secondAt <= 45; secondAt += 1) {
+      optimalDjUnderCeiling = Math.max(
+        optimalDjUnderCeiling,
+        simTunnel({ hasDJ: true, hasDash: false, djAt: secondAt, dashAt: null }),
+      );
     }
-    expect(optimalDjFlat + coyoteBonus).toBeLessThan(dashGapPx);
-    expect(optimalDjRise32 + coyoteBonus).toBeLessThan(dashGapPx);
+    expect(optimalDjUnderCeiling + coyoteBonus).toBeLessThan(gatePx);
 
-    // 开启冲刺后，平地与抬升 2 格均可稳定越过 19 格断崖
-    const dashPts = simulateJump({ hasDoubleJump: true, secondJumpAt: 32, hasDash: true, dashAt: 52 });
-    expect(travelAtRise(dashPts, 0) + RULES.bodyWidth).toBeGreaterThan(dashGapPx + 32);
-    expect(travelAtRise(dashPts, 2 * RULES.tile) + RULES.bodyWidth).toBeGreaterThan(dashGapPx + 24);
+    // 开启冲刺后，甚至只需“单跳+早冲刺”（无需极限二段跳时机）即可轻松通过 11 格通道
+    const singleJumpDash = simTunnel({ hasDJ: false, hasDash: true, djAt: null, dashAt: 6 });
+    expect(singleJumpDash + RULES.bodyWidth).toBeGreaterThan(gatePx + 12);
+    // 冲刺结束下落再接二段跳（dash 占 13 帧：6..18，第 28 帧接二段跳）留有 50px+ 裕量
+    const dashThenDj = simTunnel({ hasDJ: true, hasDash: true, djAt: 28, dashAt: 6 });
+    expect(dashThenDj + RULES.bodyWidth).toBeGreaterThan(gatePx + 50);
   });
 
-  it('handles headwind 19-tile sunlit abyss with dash and halves cooldown with Destreza', () => {
-    const dashGapPx = 19 * RULES.tile;
-    const djDashWind = simulateJump({
+  it('clears 14-tile sunlit chasms with generous margin even under headwind, and halves cooldown with Destreza', () => {
+    const chasmPx = 14 * RULES.tile; // 224px
+    // 自然人类时机（顶点二段跳 + 顶点冲刺）在逆风下也留有充足裕量
+    const naturalHeadwind = simulateJump({
       hasDoubleJump: true,
-      secondJumpAt: 32,
+      secondJumpAt: 19,
       hasDash: true,
-      dashAt: 52,
+      dashAt: 38,
       windVx: wind,
     });
-    expect(travelAtRise(djDashWind, 0) + RULES.bodyWidth).toBeGreaterThan(dashGapPx);
+    expect(travelAtRise(naturalHeadwind, 0) + RULES.bodyWidth).toBeGreaterThan(chasmPx + 48);
 
     // 验证棘刺【至高之术】将冲刺冷却缩短为 RULES.destrezaDashCooldownFrames
     const started = decideMovement(
@@ -1614,16 +1691,16 @@ describe('M3 room dimensions and sunlit floor clearance', () => {
   it('matches exact column widths and leaves sunlit floor rows clear', () => {
     const widths: Record<RoomId, number> = {
       med_corridor: 72,
-      central_hub: 104,
-      greenhouse: 108,
+      central_hub: 96,
+      greenhouse: 104,
       signal_shaft: 104,
-      lower_cargo: 100,
+      lower_cargo: 96,
       closure_workshop: 104,
-      reactor_conduit: 104,
+      reactor_conduit: 100,
       command_deck: 104,
       training_room: 104,
       pipeway: 104,
-      sunlit_west: 120,
+      sunlit_west: 112,
       sunlit_bow: 112,
       prts_core: 72,
     };
@@ -1632,7 +1709,7 @@ describe('M3 room dimensions and sunlit floor clearance', () => {
       expect(rows).toHaveLength(27);
       for (const row of rows) expect(row).toHaveLength(widths[room.id]);
     }
-    expect(WORLD_ROOM_ROW_MAP.sunlit_west[26]).toBe('.'.repeat(120));
+    expect(WORLD_ROOM_ROW_MAP.sunlit_west[26]).toBe('.'.repeat(112));
     expect(WORLD_ROOM_ROW_MAP.sunlit_bow[26]).toBe('.'.repeat(112));
     expect(WORLD_ROOMS.sunlit_west.hasWind).toBe(true);
     expect(WORLD_ROOMS.sunlit_bow.hasWind).toBe(true);
@@ -1641,5 +1718,40 @@ describe('M3 room dimensions and sunlit floor clearance', () => {
   it('keeps lower_cargo secret tunnel rows open at the false wall', () => {
     const rows = WORLD_ROOM_ROW_MAP.lower_cargo;
     for (const y of [21, 22, 23]) expect(rows[y][0]).toBe('.');
+  });
+});
+
+describe('M3 audio plan and equal-power crossfade', () => {
+  it('maps every room theme to an appropriate PRTS BGM zone and silences prts_core', () => {
+    expect(getRoomBgmTrack('infirmary')).toBe('rhodes');
+    expect(getRoomBgmTrack('interior')).toBe('rhodes');
+    expect(getRoomBgmTrack('hangar')).toBe('rhodes');
+    expect(getRoomBgmTrack('greenhouse')).toBe('greenhouse');
+    expect(getRoomBgmTrack('cargo')).toBe('facility');
+    expect(getRoomBgmTrack('pipeway')).toBe('facility');
+    expect(getRoomBgmTrack('workshop')).toBe('shop');
+    expect(getRoomBgmTrack('command')).toBe('command');
+    expect(getRoomBgmTrack('training')).toBe('command');
+    expect(getRoomBgmTrack('sunlit')).toBe('sunlit');
+    expect(getRoomBgmTrack('prts_core')).toBe('silence');
+    for (const room of WORLD_ROOM_LIST) {
+      const track = getRoomBgmTrack(room.theme);
+      const vol = getTrackBaseVolume(track);
+      if (room.id === 'prts_core') expect(vol).toBe(0);
+      else expect(vol).toBeGreaterThan(0);
+    }
+  });
+
+  it('uses an equal-power crossfade curve that keeps total energy constant', () => {
+    expect(computeCrossfadeGains(0)).toEqual({ outGain: 1, inGain: 0 });
+    const end = computeCrossfadeGains(1);
+    expect(end.outGain).toBeCloseTo(0, 6);
+    expect(end.inGain).toBeCloseTo(1, 6);
+    for (const t of [0.1, 0.25, 0.5, 0.75, 0.9]) {
+      const { outGain, inGain } = computeCrossfadeGains(t);
+      expect(outGain * outGain + inGain * inGain).toBeCloseTo(1, 6);
+    }
+    expect(computeCrossfadeGains(-0.5)).toEqual({ outGain: 1, inGain: 0 });
+    expect(computeCrossfadeGains(1.5).inGain).toBeCloseTo(1, 6);
   });
 });

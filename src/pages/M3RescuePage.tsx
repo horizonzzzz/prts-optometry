@@ -60,6 +60,7 @@ export default function M3RescuePage() {
   const [mapExpanded, setMapExpanded] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [scareActive, setScareActive] = useState(false);
+  const [muted, setMuted] = useState(false);
   const run = snapshot?.run;
   const modalOpen = mapExpanded || shopOpen;
   const activeStory = run?.status === 'playing' && !modalOpen ? snapshot?.activeStory : undefined;
@@ -85,23 +86,35 @@ export default function M3RescuePage() {
   }
 
   function toggleMap() {
+    scene.current?.unlockAudio?.();
     setShopOpen(false);
     setMapExpanded((prev) => {
       const next = !prev;
       input.current.clear();
-      scene.current?.setPaused?.(next);
+      scene.current?.setPaused?.(next, 'map');
       if (!next) playArea.current?.focus({ preventScroll: true });
       return next;
     });
   }
 
   function toggleShop() {
+    scene.current?.unlockAudio?.();
     setMapExpanded(false);
     setShopOpen((prev) => {
       const next = !prev;
       input.current.clear();
-      scene.current?.setPaused?.(next);
+      scene.current?.setPaused?.(next, 'shop');
       if (!next) playArea.current?.focus({ preventScroll: true });
+      return next;
+    });
+  }
+
+  function toggleMute() {
+    setMuted((prev) => {
+      const next = !prev;
+      scene.current?.setMuted?.(next);
+      if (!next) scene.current?.unlockAudio?.();
+      playArea.current?.focus({ preventScroll: true });
       return next;
     });
   }
@@ -166,6 +179,7 @@ export default function M3RescuePage() {
   function press(event: ReactPointerEvent<HTMLButtonElement>, action: InputAction) {
     if (!active || event.button !== 0) return;
     event.preventDefault();
+    scene.current?.unlockAudio?.();
     event.currentTarget.setPointerCapture(event.pointerId);
     input.current.set(`pointer:${event.pointerId}`, action, true);
   }
@@ -204,8 +218,10 @@ export default function M3RescuePage() {
     <main className="m3-page">
       <div className="m3-shell">
         <section ref={playArea} className="m3-play" tabIndex={0} aria-label="横版跳跃营救行动" aria-describedby="m3-instructions"
+          onPointerDown={() => scene.current?.unlockAudio?.()}
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) input.current.clear(); }}
           onKeyDown={(event) => {
+            scene.current?.unlockAudio?.();
             if (ready && run?.status === 'playing') {
               if ((event.code === 'KeyE' || event.code === 'KeyF') && (nearClosure || shopOpen)) {
                 event.preventDefault();
@@ -234,6 +250,16 @@ export default function M3RescuePage() {
               <Link to="/index" className="m3-tool" aria-label="返回游戏菜单">‹</Link>
               <button type="button" className="m3-tool" onClick={toggleFullscreen} aria-label="切换全屏">⛶</button>
               <button type="button" className="m3-tool m3-tool--map" onClick={toggleMap} aria-label="切换战术地图">M</button>
+              <button
+                type="button"
+                className={`m3-tool m3-tool--audio ${muted ? 'm3-tool--muted' : ''}`}
+                onClick={toggleMute}
+                aria-pressed={muted}
+                aria-label={muted ? '开启声音' : '静音'}
+                title={muted ? '开启声音' : '静音'}
+              >
+                {muted ? '✕' : '♪'}
+              </button>
               <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动 · 空格 / Z / ↑ 跳跃<br />W / S / ↓ 攀爬藤蔓与缆网 · Shift / K / X 工程冲刺<br />E / F 与可露希尔交易 · M / Tab 战术地图<br />先救极境拿二段跳、找可露希尔领冲刺并逛采购部，再去训练室领棘刺「至高之术」，最终冲上露天甲板救回真博士！</p></details>
             </nav>
             {ready && run?.status === 'playing' && (
