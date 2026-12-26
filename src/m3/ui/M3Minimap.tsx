@@ -328,26 +328,28 @@ export function M3Minimap({
 
   return (
     <>
-      <button
-        type="button"
-        className="m3-minimap"
-        onClick={onToggleExpand}
-        aria-label="展开罗德岛战术地图（快捷键 M）"
-        title="点击或按 M 展开战术地图"
-      >
-        <div className="m3-minimap__head">
-          <span>PRTS // MAP</span>
-          <span>{normalVisited}/{NORMAL_ROOM_COUNT}{foundSecret ? '+1' : ''}</span>
-        </div>
-        {renderMapSvg(run, pos, false)}
-        <span className="m3-minimap__hint">{run.hasRadar ? 'RADAR ON · M' : 'M 展开'}</span>
-      </button>
+      {!expanded && (
+        <button
+          type="button"
+          className="m3-minimap"
+          onClick={onToggleExpand}
+          aria-label="展开罗德岛战术地图（快捷键 M）"
+          title="点击或按 M 展开战术地图"
+        >
+          <div className="m3-minimap__head">
+            <span>PRTS // MAP</span>
+            <span>{normalVisited}/{NORMAL_ROOM_COUNT}{foundSecret ? '+1' : ''}</span>
+          </div>
+          {renderMapSvg(run, pos, false)}
+          <span className="m3-minimap__hint">{run.hasRadar ? 'RADAR ON · M' : 'M 展开'}</span>
+        </button>
+      )}
 
       {expanded && (
         <div className="m3-overlay m3-map-modal" role="dialog" aria-modal="true" aria-label="罗德岛舰内战术地图">
           <div className="m3-overlay__panel m3-map-modal__panel">
             <div className="m3-map-modal__head">
-              <div>
+              <div className="m3-map-modal__title-group">
                 <span className="m3-eyebrow">PRTS // RHODES ISLAND TACTICAL MAP</span>
                 <h2>{run.sectionTitle}</h2>
               </div>
@@ -363,7 +365,9 @@ export function M3Minimap({
               </div>
             </div>
 
-            {renderMapSvg(run, pos, true)}
+            <div className="m3-map-canvas-wrap">
+              {renderMapSvg(run, pos, true)}
+            </div>
 
             {fastTravelRooms.length > 0 && onFastTravel && (
               <div className="m3-map-warp" role="group" aria-label="PRTS 检查点快速传送">

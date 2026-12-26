@@ -6,6 +6,7 @@ import type { ShopItemId, ShopPurchaseResult } from '../m3/core/shop';
 import { ABILITY_UNLOCKS, type StoryLine } from '../m3/core/story';
 import { M3Minimap } from '../m3/ui/M3Minimap';
 import { M3ShopModal } from '../m3/ui/M3ShopModal';
+import { M3TouchJoystick } from '../m3/ui/M3TouchJoystick';
 import { GYM_ZONES } from '../m3/world/gymWarehouse';
 import { NORMAL_ROOM_COUNT, WORLD_ROOMS } from '../m3/world/worldMap';
 import itemDeviceIcon from '../../assets/m3/item-device.png?inline';
@@ -51,6 +52,11 @@ export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
   return 'C';
 }
 
+function isDesktopFinePointer(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
 export default function M3RescuePage() {
   const location = useLocation();
   const gymMode = new URLSearchParams(location.search).get('gym') === '1';
@@ -73,6 +79,7 @@ export default function M3RescuePage() {
   const [quickRecallActive, setQuickRecallActive] = useState(false);
   const [abilityBanner, setAbilityBanner] = useState<M3AbilityUnlockEvent | null>(null);
   const [muted, setMuted] = useState(false);
+  const [showTouchControls, setShowTouchControls] = useState(() => !isDesktopFinePointer());
   const run = snapshot?.run;
   const modalOpen = mapExpanded || shopOpen || bossRewardOpen;
   const activeStory = run?.status === 'playing' && !modalOpen ? snapshot?.activeStory : undefined;
@@ -173,12 +180,18 @@ export default function M3RescuePage() {
     };
     const clear = () => controls.clear();
     const orientation = window.matchMedia('(orientation: portrait)');
+    const desktopPointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const handlePointerMedia = (event: MediaQueryListEvent) => {
+      setShowTouchControls(!event.matches);
+    };
     orientation.addEventListener('change', clear);
+    desktopPointer.addEventListener('change', handlePointerMedia);
     window.addEventListener('keyup', releaseKey);
     window.addEventListener('blur', clear);
     return () => {
       cancelled = true;
       orientation.removeEventListener('change', clear);
+      desktopPointer.removeEventListener('change', handlePointerMedia);
       window.removeEventListener('keyup', releaseKey);
       window.removeEventListener('blur', clear);
       controls.clear();
@@ -289,7 +302,10 @@ export default function M3RescuePage() {
     <main className="m3-page">
       <div className="m3-shell">
         <section ref={playArea} className="m3-play" tabIndex={0} aria-label="横版跳跃营救行动" aria-describedby="m3-instructions"
-          onPointerDown={() => scene.current?.unlockAudio?.()}
+          onPointerDown={(event) => {
+            if (event.pointerType === 'touch') setShowTouchControls(true);
+            scene.current?.unlockAudio?.();
+          }}
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) input.current.clear(); }}
           onKeyDown={(event) => {
             scene.current?.unlockAudio?.();
@@ -562,44 +578,36 @@ export default function M3RescuePage() {
                 <span>进入可露希尔商店 [E]</span>
               </button>
             )}
-            {nearVine && active && (
-              <div className="m3-controls m3-controls--climb" aria-label="藤蔓攀爬控制">
-                <button type="button" className="m3-control m3-control--climb" aria-label="上爬"
-                  onPointerDown={(event) => press(event, 'up')} onPointerUp={(event) => release(event, 'up')}
-                  onPointerCancel={(event) => release(event, 'up')} onLostPointerCapture={(event) => release(event, 'up')}>
-                  ▲
-                </button>
-              </div>
+            {showTouchControls && (
+              <>
+                <M3TouchJoystick
+                  active={active}
+                  nearVine={nearVine}
+                  input={input.current}
+                  onInteract={() => scene.current?.unlockAudio?.()}
+                />
+                <div className={`m3-controls m3-controls--jump ${run?.hasDash ? 'm3-controls--tri' : ''}`} aria-label="动作控制">
+                  <button type="button" className="m3-control m3-control--attack" disabled={!active} aria-label="猫爪攻击"
+                    onPointerDown={(event) => press(event, 'attack')} onPointerUp={(event) => release(event, 'attack')}
+                    onPointerCancel={(event) => release(event, 'attack')} onLostPointerCapture={(event) => release(event, 'attack')}>
+                    攻击 ⚔
+                  </button>
+                  {run?.hasDash && (
+                    <button type="button" className={`m3-control m3-control--dash ${dashReady ? '' : 'm3-control--cooling'} ${activeAbilityDef?.id === 'dash' ? 'm3-just-unlocked' : ''}`}
+                      disabled={!active} aria-label="冲刺"
+                      onPointerDown={(event) => press(event, 'dash')} onPointerUp={(event) => release(event, 'dash')}
+                      onPointerCancel={(event) => release(event, 'dash')} onLostPointerCapture={(event) => release(event, 'dash')}>
+                      冲刺 ⚡
+                    </button>
+                  )}
+                  <button type="button" className="m3-control m3-control--jump" disabled={!active} aria-label="跳跃"
+                    onPointerDown={(event) => press(event, 'jump')} onPointerUp={(event) => release(event, 'jump')}
+                    onPointerCancel={(event) => release(event, 'jump')} onLostPointerCapture={(event) => release(event, 'jump')}>
+                    跳跃 ↑
+                  </button>
+                </div>
+              </>
             )}
-            <div className="m3-controls m3-controls--move" aria-label="移动控制">
-              {(['left', 'down', 'right'] as const).map((action) => <button key={action} type="button"
-                className={`m3-control m3-control--move-button ${action === 'down' ? 'm3-control--down' : ''}`} disabled={!active}
-                aria-label={{ left: '左移', down: '向下/下劈方向', right: '右移' }[action]}
-                onPointerDown={(event) => press(event, action)} onPointerUp={(event) => release(event, action)}
-                onPointerCancel={(event) => release(event, action)} onLostPointerCapture={(event) => release(event, action)}>
-                {{ left: '←', down: '↓', right: '→' }[action]}
-              </button>)}
-            </div>
-            <div className="m3-controls m3-controls--jump" aria-label="动作控制">
-              <button type="button" className="m3-control m3-control--attack" disabled={!active} aria-label="猫爪攻击"
-                onPointerDown={(event) => press(event, 'attack')} onPointerUp={(event) => release(event, 'attack')}
-                onPointerCancel={(event) => release(event, 'attack')} onLostPointerCapture={(event) => release(event, 'attack')}>
-                攻击 ⚔
-              </button>
-              {run?.hasDash && (
-                <button type="button" className={`m3-control m3-control--dash ${dashReady ? '' : 'm3-control--cooling'} ${activeAbilityDef?.id === 'dash' ? 'm3-just-unlocked' : ''}`}
-                  disabled={!active} aria-label="冲刺"
-                  onPointerDown={(event) => press(event, 'dash')} onPointerUp={(event) => release(event, 'dash')}
-                  onPointerCancel={(event) => release(event, 'dash')} onLostPointerCapture={(event) => release(event, 'dash')}>
-                  冲刺 ⚡
-                </button>
-              )}
-              <button type="button" className="m3-control m3-control--jump" disabled={!active} aria-label="跳跃"
-                onPointerDown={(event) => press(event, 'jump')} onPointerUp={(event) => release(event, 'jump')}
-                onPointerCancel={(event) => release(event, 'jump')} onLostPointerCapture={(event) => release(event, 'jump')}>
-                跳跃 ↑
-              </button>
-            </div>
             {scareActive && (
               <div className="m3-priestess-scare" aria-hidden="true">
                 <img src={priestessStareImage} alt="" className="m3-priestess-scare__img" />

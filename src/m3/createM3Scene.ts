@@ -2053,19 +2053,17 @@ export function createM3Scene(
         this.transitionToRoom(targetRoomId, spawn);
       }
 
-      private triggerQuickRespawn() {
-        if (this.quickRespawnTimerMs > 0 || this.transitioning) return;
+      private triggerRecall(alreadyCounted = false) {
+        if (run.status === 'recalled' || this.transitioning) return;
         audio.setBgmOverride(null, 380);
         audio.playSfx('recall');
         input.clear();
         run = {
           ...run,
-          status: 'playing',
+          status: 'recalled',
           hp: 0,
-          recallCount: run.recallCount + 1,
+          recallCount: alreadyCounted ? run.recallCount : run.recallCount + 1,
         };
-        quickRespawnAt = Date.now();
-        this.quickRespawnTimerMs = reducedMotion ? 180 : 480;
         this.body.setVelocity(0, 0);
         this.body.setAllowGravity(false);
         if (!reducedMotion) {
@@ -2184,9 +2182,8 @@ export function createM3Scene(
             this.resetGymTargets();
             return;
           }
-          // 还原 recallCount 避免 triggerQuickRespawn 重复累加，再执行 0.5s 房口极速复活
-          run = { ...run, recallCount: Math.max(0, run.recallCount - 1) };
-          this.triggerQuickRespawn();
+          // applyDamage 已将 status 置为 recalled 并累加 recallCount，直接展示凯尔希拎猫回收弹窗
+          this.triggerRecall(true);
           return;
         }
         audio.playSfx(result.absorbedByShield ? 'shieldBlock' : 'hurt');
@@ -2664,7 +2661,7 @@ export function createM3Scene(
           }
         }
 
-        // 1. 坠入非通道深渊：追捕段与正式模式均执行 0.5s 极速复活，Gym 普通展区瞬间重置
+        // 1. 坠入非通道深渊：Gym 普通展区瞬间重置，正式与追捕模式均触发凯尔希回收弹窗
         const fellInPit = this.body.y > level.height - 4;
         if (fellInPit) {
           if (gymMode && !chaseMode) {
@@ -2672,7 +2669,7 @@ export function createM3Scene(
             this.resetGymTargets();
             return;
           }
-          this.triggerQuickRespawn();
+          this.triggerRecall(false);
           return;
         }
 
@@ -2681,7 +2678,7 @@ export function createM3Scene(
           this.chaseState = stepChase(this.chaseState, this.body.x, RULES.stepMs);
           if (this.chaseState.caught || this.chaseState.timedOut) {
             this.triggerNarrative('chase_caught');
-            this.triggerQuickRespawn();
+            this.triggerRecall(false);
             return;
           }
         }
@@ -3093,6 +3090,10 @@ export function createM3Scene(
         run = retryRun(run);
         collectedSanity.clear();
         collectedShield.clear();
+        if (chaseMode) {
+          this.scene.restart({ ...this.roomEntrySpawn, chase: true });
+          return;
+        }
         if (run.checkpointRoomId && run.checkpointPos) {
           this.scene.restart({
             roomId: run.checkpointRoomId,

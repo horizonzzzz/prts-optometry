@@ -8,6 +8,7 @@ import { createRun, unlockClosureGear, unlockDoubleJump } from '../m3/core/progr
 import { buyShopItem } from '../m3/core/shop';
 import type { GameInput } from '../m3/core/input';
 import type { StoryLine } from '../m3/core/story';
+import { computeJoystickState } from '../m3/ui/M3TouchJoystick';
 import M3RescuePage, { getClearRating } from './M3RescuePage';
 
 vi.mock('../m3/createM3Scene', () => ({ createM3Scene: vi.fn() }));
@@ -137,10 +138,12 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   expect(container.querySelector('.m3-control--dash')).toBeNull();
   expect(container.querySelector('.m3-minimap')?.textContent).toContain('1/12');
 
-  // 点击或按 M 展开罗德岛战术大地图并暂停场景，且未解锁能力不剧透获取来源
+  // 点击或按 M 展开罗德岛战术大地图并暂停场景，同时隐藏浮动小地图且未解锁能力不剧透获取来源
   const minimapBtn = container.querySelector<HTMLButtonElement>('.m3-minimap')!;
   await act(async () => minimapBtn.click());
+  expect(container.querySelector('.m3-minimap')).toBeNull();
   expect(container.querySelector('.m3-map-modal')).not.toBeNull();
+  expect(container.querySelector('.m3-map-canvas-wrap')).not.toBeNull();
   expect(container.querySelector('.m3-map-modal')?.textContent).not.toMatch(/寻极境|寻可露希尔|需冲刺/);
   expect(scene.setPaused).toHaveBeenLastCalledWith(true, 'map');
   const area = container.querySelector<HTMLElement>('.m3-play')!;
@@ -148,6 +151,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
     area.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', bubbles: true }));
   });
   expect(container.querySelector('.m3-map-modal')).toBeNull();
+  expect(container.querySelector('.m3-minimap')).not.toBeNull();
   expect(scene.setPaused).toHaveBeenLastCalledWith(false, 'map');
 
   // 静音按钮切换音频状态且不推进游戏流程
@@ -161,10 +165,10 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   expect(scene.setMuted).toHaveBeenLastCalledWith(false);
   expect(scene.unlockAudio).toHaveBeenCalled();
 
-  // 靠近可露希尔时显示商店按钮，支持点击与 E 键打开并购买道具
+  // 靠近可露希尔时显示商店按钮，支持点击与 E 键打开并购买道具；靠近藤蔓时摇杆点亮上爬提示
   currentRun = { ...unlockClosureGear(unlockDoubleJump(createRun())), lmd: 500 };
   await act(async () => report(snap(currentRun, undefined, { nearClosure: true, nearVine: true })));
-  expect(container.querySelector('.m3-controls--climb')).not.toBeNull();
+  expect(container.querySelector('.m3-joystick--vine')).not.toBeNull();
   const shopBtn = container.querySelector<HTMLButtonElement>('.m3-shop-trigger')!;
   expect(shopBtn.textContent).toContain('可露希尔商店');
   await act(async () => shopBtn.click());
@@ -327,7 +331,7 @@ it('maps recall counts to clear ratings', () => {
   expect([0, 2, 3, 6, 7, 12, 13].map(getClearRating)).toEqual(['S', 'S', 'A', 'A', 'B', 'B', 'C']);
 });
 
-it('renders permanent left/down/right + attack controls and supports ?gym=1 quick bar', async () => {
+it('renders virtual joystick + attack controls and supports ?gym=1 quick bar', async () => {
   const scene: M3Scene = {
     retry: vi.fn(),
     destroy: vi.fn(),
@@ -356,8 +360,9 @@ it('renders permanent left/down/right + attack controls and supports ?gym=1 quic
     </MemoryRouter>,
   ));
 
-  expect(container.querySelector('[aria-label="向下/下劈方向"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="移动摇杆"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="猫爪攻击"]')).not.toBeNull();
+  expect(container.querySelector('.m3-controls--tri')).not.toBeNull();
   expect(container.querySelector('.m3-minimap')).toBeNull();
   const gymBar = container.querySelector('.m3-gym-bar')!;
   expect(gymBar).not.toBeNull();
@@ -372,4 +377,52 @@ it('renders permanent left/down/right + attack controls and supports ?gym=1 quic
   expect(scene.gymToggleWind).toHaveBeenCalledOnce();
   expect(scene.gymResetTargets).toHaveBeenCalledOnce();
   expect(scene.gymTeleport).toHaveBeenCalledWith('C1');
+});
+
+it('maps virtual joystick vectors cleanly across deadzone, horizontal run, diagonal pogo down and vine climb up', () => {
+  expect(computeJoystickState(3, 2, 40).directions).toEqual({ left: false, right: false, up: false, down: false });
+  // 纯右拉微偏下不误触蹲下/下劈
+  expect(computeJoystickState(36, 12, 40).directions).toEqual({ left: false, right: true, up: false, down: false });
+  // 明显斜下拉同时触发左移与下劈方向
+  expect(computeJoystickState(-24, 30, 40).directions).toEqual({ left: true, right: false, up: false, down: true });
+  // 明显上推触发藤蔓攀爬方向
+  expect(computeJoystickState(0, -34, 40).directions).toEqual({ left: false, right: false, up: true, down: false });
+  // 位移被限制在 maxRadius 内
+  const clamped = computeJoystickState(80, 0, 40);
+  expect(clamped.knobX).toBeCloseTo(40);
+  expect(clamped.knobY).toBeCloseTo(0);
+});
+
+it('hides on-screen touch controls on desktop fine-pointer devices until touch input occurs', async () => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: query === '(hover: hover) and (pointer: fine)',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  });
+  const scene: M3Scene = { retry: vi.fn(), destroy: vi.fn() };
+  vi.mocked(createM3Scene).mockImplementation(async (_host, _controls, onStatus) => {
+    onStatus(snap(unlockClosureGear(createRun()), undefined, { nearVine: true }));
+    return scene;
+  });
+
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+
+  expect(container.querySelector('.m3-controls--move')).toBeNull();
+  expect(container.querySelector('.m3-controls--jump')).toBeNull();
+
+  // 若在支持触屏的二合一设备上用手指点击画面，则重新唤出触控摇杆与动作键
+  const area = container.querySelector<HTMLElement>('.m3-play')!;
+  const touchDown = new Event('pointerdown', { bubbles: true });
+  Object.defineProperty(touchDown, 'pointerType', { value: 'touch' });
+  await act(async () => { area.dispatchEvent(touchDown); });
+
+  expect(container.querySelector('.m3-controls--move')).not.toBeNull();
+  expect(container.querySelector('.m3-controls--jump')).not.toBeNull();
+  expect(container.querySelector('.m3-joystick--vine')).not.toBeNull();
 });
