@@ -12,6 +12,8 @@ export const NPC_EXTRA_SHEET_KEY = 'm3-npcs-extra-sheet';
 export const ENEMY_SHEET_KEY = 'm3-enemies-sheet';
 export const MIMIC_SHEET_KEY = 'm3-mimics-sheet';
 export const COMBAT_VFX_SHEET_KEY = 'm3-combat-vfx-sheet';
+export const KALTSIT_CHASE_SHEET_KEY = 'm3-kaltsit-chase-sheet';
+export const DOCTOR_CHASE_SHEET_KEY = 'm3-doctor-chase-sheet';
 export const BG_INFIRMARY_KEY = 'm3-art-bg-infirmary';
 export const BG_INTERIOR_KEY = 'm3-art-bg-interior';
 export const BG_FAR_KEY = 'm3-art-bg-far';
@@ -344,6 +346,8 @@ function registerAnimations(scene: Phaser.Scene) {
     { key: 'npc-closure', sheet: NPC_EXTRA_SHEET_KEY, start: 0, end: 3, frameRate: 5, repeat: -1 },
     { key: 'npc-fake-doctor-idle', sheet: NPC_EXTRA_SHEET_KEY, start: 4, end: 5, frameRate: 3, repeat: -1 },
     { key: 'npc-fake-doctor-fall', sheet: NPC_EXTRA_SHEET_KEY, start: 6, end: 7, frameRate: 8, repeat: 0 },
+    { key: 'kaltsit-chase-run', sheet: KALTSIT_CHASE_SHEET_KEY, start: 0, end: 3, frameRate: 11, repeat: -1 },
+    { key: 'doctor-chase-run', sheet: DOCTOR_CHASE_SHEET_KEY, start: 0, end: 3, frameRate: 11, repeat: -1 },
   ] as const;
 
   for (const def of npcAnims) {
@@ -362,6 +366,7 @@ export function drawScene(
   room: WorldRoom,
   reducedMotion: boolean,
   checkpointCodePrefix: ReadonlyArray<string>,
+  options?: Readonly<{ isChaseEscape?: boolean }>,
 ): SceneVisuals {
   ensureM3PixelTextures(scene);
   registerTileFrames(scene);
@@ -1018,22 +1023,60 @@ export function drawScene(
   if (level.goal) {
     const gx = level.goal.x + level.goal.width / 2;
     const gy = level.goal.y + level.goal.height / 2 - 14;
-    cables.lineStyle(2, THEME.yellow, 0.9).lineBetween(gx, 0, gx, gy - 20);
-    scene.add.sprite(gx, gy, NPC_SHEET_KEY, 8).setOrigin(0.5, 0.5).setDepth(14).play('npc-doctor');
-    goalGlow = scene.add.image(gx, gy + 8, TEX.glowOrb)
-      .setTint(THEME.sunGold)
-      .setDisplaySize(104, 104)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setAlpha(0.6)
-      .setDepth(13);
-    scene.add.text(gx, gy - 42, 'TARGET // 博士', {
-      fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
-      fontSize: '9px',
-      fontStyle: 'bold',
-      color: '#ffd802',
-      backgroundColor: '#14120ad9',
-      padding: { x: 6, y: 2 },
-    }).setOrigin(0.5).setDepth(19);
+    if (options?.isChaseEscape) {
+      // 追捕终章终点：罗德岛逃生艇气密出口闸门（不再重复摆放第二个博士）
+      const floorY = level.goal.y + level.goal.height;
+      const doorGfx = scene.add.graphics().setDepth(14);
+      // 工业重型气密门外框
+      doorGfx.fillStyle(0x0b121a, 1).fillRect(gx - 22, floorY - 56, 44, 56);
+      doorGfx.fillStyle(0x2b3947, 1).fillRect(gx - 20, floorY - 54, 40, 54);
+      doorGfx.lineStyle(1, 0x64748b, 0.9).strokeRect(gx - 20.5, floorY - 54.5, 41, 55);
+      // 发光撤离通道内门（翡翠绿 + 战术天青能量门帘）
+      doorGfx.fillStyle(0x052e1c, 1).fillRect(gx - 14, floorY - 46, 28, 46);
+      doorGfx.fillStyle(0x22c55e, 0.42).fillRect(gx - 12, floorY - 44, 24, 44);
+      doorGfx.fillStyle(0x7dd3fc, 0.55).fillRect(gx - 7, floorY - 42, 14, 42);
+      // 门内发光向右引导箭头 ▶▶
+      doorGfx.fillStyle(0xdcfce7, 0.95)
+        .fillTriangle(gx - 6, floorY - 29, gx + 4, floorY - 23, gx - 6, floorY - 17)
+        .fillTriangle(gx + 1, floorY - 29, gx + 10, floorY - 23, gx + 1, floorY - 17);
+      // 顶部黄黑警戒横梁与亮绿通行灯
+      doorGfx.fillStyle(0xffd802, 1).fillRect(gx - 20, floorY - 54, 40, 5);
+      for (let sx = gx - 18; sx < gx + 18; sx += 8) {
+        doorGfx.fillStyle(0x0d131a, 1).fillRect(sx, floorY - 54, 4, 5);
+      }
+      doorGfx.fillStyle(0x4ade80, 1).fillRect(gx - 4, floorY - 59, 8, 4);
+      goalGlow = scene.add.image(gx, floorY - 26, TEX.glowOrb)
+        .setTint(THEME.green)
+        .setDisplaySize(116, 116)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.55)
+        .setDepth(13);
+      scene.add.text(gx, floorY - 68, 'ESCAPE POD // 逃生艇出口 ▶', {
+        fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#86efac',
+        backgroundColor: '#052e1ce6',
+        padding: { x: 6, y: 2 },
+      }).setOrigin(0.5).setDepth(19);
+    } else {
+      cables.lineStyle(2, THEME.yellow, 0.9).lineBetween(gx, 0, gx, gy - 20);
+      scene.add.sprite(gx, gy, NPC_SHEET_KEY, 8).setOrigin(0.5, 0.5).setDepth(14).play('npc-doctor');
+      goalGlow = scene.add.image(gx, gy + 8, TEX.glowOrb)
+        .setTint(THEME.sunGold)
+        .setDisplaySize(104, 104)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.6)
+        .setDepth(13);
+      scene.add.text(gx, gy - 42, 'TARGET // 博士', {
+        fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#ffd802',
+        backgroundColor: '#14120ad9',
+        padding: { x: 6, y: 2 },
+      }).setOrigin(0.5).setDepth(19);
+    }
   }
 
   // =========================================================================

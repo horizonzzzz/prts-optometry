@@ -104,8 +104,8 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
     line('sanity-pickup-1', 'prts', '应急理智顶液，一口回神。', 2000),
   ],
   goal_doctor: [
-    line('goal-doctor-1', 'doctor', '……先把我放下来。', 2200),
-    line('goal-doctor-2', 'kaltsit', '回收完毕。回去体检。', 2400),
+    line('goal-doctor-1', 'doctor', '成功冲进逃生舱！……不过先把我放下来。', 2400),
+    line('goal-doctor-2', 'kaltsit', '……下回体检时间加倍。', 2400),
   ],
   drop_floor_prank: [
     line('drop-floor-1', 'closure', '哎呀，那块甲板的螺丝我忘拧紧了！', 2200),

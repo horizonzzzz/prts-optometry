@@ -16,7 +16,9 @@ import itemLmdUrl from '../../assets/m3/item-lmd.png';
 import itemOriginiteUrl from '../../assets/m3/item-originite.png';
 import itemSanityUrl from '../../assets/m3/item-sanity.png';
 import combatVfxSheetUrl from '../../assets/m3/combat-vfx-sheet.png';
+import doctorChaseSheetUrl from '../../assets/m3/doctor-chase-sheet.png';
 import enemiesSheetUrl from '../../assets/m3/enemies-sheet.png';
+import kaltsitChaseSheetUrl from '../../assets/m3/kaltsit-chase-sheet.png';
 import catSheetUrl from '../../assets/m3/m3-cat-sheet.png';
 import mimicsSheetUrl from '../../assets/m3/mimics-sheet.png';
 import npcsExtraSheetUrl from '../../assets/m3/npcs-extra-sheet.png';
@@ -107,12 +109,14 @@ import {
   BG_WORKSHOP_KEY,
   CAT_SHEET_KEY,
   COMBAT_VFX_SHEET_KEY,
+  DOCTOR_CHASE_SHEET_KEY,
   drawScene,
   ENEMY_SHEET_KEY,
   ITEM_DEVICE_KEY,
   ITEM_LMD_KEY,
   ITEM_ORIGINITE_KEY,
   ITEM_SANITY_KEY,
+  KALTSIT_CHASE_SHEET_KEY,
   MIMIC_SHEET_KEY,
   NPC_EXTRA_SHEET_KEY,
   NPC_SHEET_KEY,
@@ -324,6 +328,14 @@ export function createM3Scene(
       private chaseState: ChaseState | null = null;
       private chaseGfx!: Phaser.GameObjects.Graphics;
       private chaseLabel: Phaser.GameObjects.Text | null = null;
+      private chaseKaltsitSprite: Phaser.GameObjects.Sprite | null = null;
+      private chaseKaltsitGlow: Phaser.GameObjects.Image | null = null;
+      private chaseKaltsitGhosts: Phaser.GameObjects.Image[] = [];
+      private chaseFootY = 384;
+      private chaseDoctorSprite: Phaser.GameObjects.Sprite | null = null;
+      private chaseDoctorTag: Phaser.GameObjects.Text | null = null;
+      private chaseDocX = 0;
+      private chaseDocY = 0;
       private enemyGfx!: Phaser.GameObjects.Graphics;
       private animState: CatAnimState = createCatAnimState();
       private invulnTimerMs = 0;
@@ -376,6 +388,12 @@ export function createM3Scene(
         }
         if (!this.textures.exists(COMBAT_VFX_SHEET_KEY)) {
           this.load.spritesheet(COMBAT_VFX_SHEET_KEY, combatVfxSheetUrl, { frameWidth: 64, frameHeight: 48 });
+        }
+        if (!this.textures.exists(KALTSIT_CHASE_SHEET_KEY)) {
+          this.load.spritesheet(KALTSIT_CHASE_SHEET_KEY, kaltsitChaseSheetUrl, { frameWidth: 80, frameHeight: 80 });
+        }
+        if (!this.textures.exists(DOCTOR_CHASE_SHEET_KEY)) {
+          this.load.spritesheet(DOCTOR_CHASE_SHEET_KEY, doctorChaseSheetUrl, { frameWidth: 80, frameHeight: 80 });
         }
         if (!this.textures.exists(BG_INFIRMARY_KEY)) this.load.image(BG_INFIRMARY_KEY, bgInfirmaryUrl);
         if (!this.textures.exists(BG_INTERIOR_KEY)) this.load.image(BG_INTERIOR_KEY, bgInteriorUrl);
@@ -441,6 +459,14 @@ export function createM3Scene(
           this.mimicSprites.clear();
           this.orbSpritePool = [];
           this.slashSprite = null;
+          this.chaseKaltsitSprite = null;
+          this.chaseKaltsitGlow = null;
+          this.chaseKaltsitGhosts = [];
+          this.chaseFootY = 384;
+          this.chaseDoctorSprite = null;
+          this.chaseDoctorTag = null;
+          this.chaseDocX = spawnX - 34;
+          this.chaseDocY = spawnY + RULES.bodyHeight;
           this.animState = createCatAnimState();
           if (data?.facing) {
             this.movement.facing = data.facing;
@@ -468,7 +494,7 @@ export function createM3Scene(
             return `CP-0${gIdx + 1}`;
           });
 
-          this.visuals = drawScene(this, this.room, reducedMotion, cpCodes);
+          this.visuals = drawScene(this, this.room, reducedMotion, cpCodes, { isChaseEscape: chaseMode });
           this.prankGfx = this.add.graphics().setDepth(16);
           this.enemyGfx = this.add.graphics().setDepth(19);
           this.chaseGfx = this.add.graphics().setDepth(22);
@@ -513,8 +539,48 @@ export function createM3Scene(
               color: '#ffe4e6',
               backgroundColor: '#881337dd',
               padding: { x: 4, y: 2 },
-            }).setOrigin(1, 0.5).setDepth(23)
+            }).setOrigin(0.5, 1).setDepth(24)
             : null;
+          if (chaseMode) {
+            this.chaseKaltsitGlow = this.add.image(-120, 344, TEX.glowOrb)
+              .setTint(THEME.green)
+              .setDisplaySize(136, 136)
+              .setBlendMode(Phaser.BlendModes.ADD)
+              .setAlpha(0.32)
+              .setDepth(22);
+            if (!reducedMotion) {
+              for (let g = 0; g < 2; g += 1) {
+                this.chaseKaltsitGhosts.push(
+                  this.add.image(-120, 384, KALTSIT_CHASE_SHEET_KEY, g)
+                    .setOrigin(0.5, 1)
+                    .setTint(g === 0 ? THEME.green : THEME.hazard)
+                    .setAlpha(g === 0 ? 0.36 : 0.2)
+                    .setDepth(22),
+                );
+              }
+            }
+            this.chaseKaltsitSprite = this.add.sprite(-120, 384, KALTSIT_CHASE_SHEET_KEY, 0)
+              .setOrigin(0.5, 1)
+              .setDepth(23);
+            if (!reducedMotion && this.anims.exists('kaltsit-chase-run')) {
+              this.chaseKaltsitSprite.play('kaltsit-chase-run');
+            }
+            // M3 已救下博士并带着一起逃命：正常 1:1 比例博士紧跟在 M3 身后一路狂奔
+            this.chaseDoctorSprite = this.add.sprite(this.chaseDocX, this.chaseDocY, DOCTOR_CHASE_SHEET_KEY, 0)
+              .setOrigin(0.5, 1)
+              .setDepth(14);
+            if (!reducedMotion && this.anims.exists('doctor-chase-run')) {
+              this.chaseDoctorSprite.play('doctor-chase-run');
+            }
+            this.chaseDoctorTag = this.add.text(this.chaseDocX, this.chaseDocY - 78, '跑快点!', {
+              fontFamily: "Bender, 'Source Han Sans SC', sans-serif",
+              fontSize: '8px',
+              fontStyle: 'bold',
+              color: '#fef08a',
+              backgroundColor: '#0b1016cc',
+              padding: { x: 4, y: 1 },
+            }).setOrigin(0.5, 1).setDepth(19);
+          }
 
           for (const prop of this.pranks.killerProps) {
             const label = this.add.text(prop.x + prop.width / 2, prop.y + prop.height / 2, 'SAFE', {
@@ -924,12 +990,68 @@ export function createM3Scene(
           const sweepLeft = Math.max(0, wallX - 240);
           const sweepW = Math.max(0, wallX - sweepLeft);
           if (sweepW > 0) {
-            this.chaseGfx.fillStyle(0x881337, 0.32).fillRect(sweepLeft, 0, sweepW, RULES.height);
+            this.chaseGfx.fillStyle(0x881337, 0.26).fillRect(sweepLeft, 0, sweepW, RULES.height);
           }
-          this.chaseGfx.fillStyle(0xf43f5e, 0.88).fillRect(wallX - 4, 0, 5, RULES.height);
-          this.chaseGfx.fillStyle(0x4ade80, 0.95).fillRect(wallX + 1, 0, 2, RULES.height);
+          this.chaseGfx.fillStyle(0xf43f5e, 0.78).fillRect(wallX - 3, 0, 4, RULES.height);
+          this.chaseGfx.fillStyle(0x4ade80, 0.92).fillRect(wallX + 1, 0, 2, RULES.height);
+
+          // 凯尔希追捕精灵：按自身所处列的真实地面高度奔跑，不与 M3 跳跃绑定；仅在自己跨坑时平滑轻跃
+          const kx = wallX - 22;
+          let groundY: number | null = null;
+          for (const solid of this.room.level.solids) {
+            if (solid.y < 280 || solid.y > 400) continue;
+            if (kx >= solid.x - 4 && kx <= solid.x + solid.width + 4) {
+              groundY = groundY === null ? solid.y : Math.min(groundY, solid.y);
+            }
+          }
+          const targetFootY = groundY !== null ? groundY : 362;
+          this.chaseFootY += (targetFootY - this.chaseFootY) * 0.2;
+          const ky = Math.round(this.chaseFootY);
+
+          if (this.chaseKaltsitGlow) {
+            this.chaseKaltsitGlow
+              .setPosition(kx - 4, ky - 38)
+              .setAlpha(reducedMotion ? 0.28 : 0.24 + Math.abs(Math.sin(elapsedMs * 0.008)) * 0.16);
+          }
+          if (this.chaseKaltsitSprite) {
+            this.chaseKaltsitSprite.setPosition(kx, ky);
+            const curFrame = Number(this.chaseKaltsitSprite.frame.name) || 0;
+            this.chaseKaltsitGhosts.forEach((ghost, idx) => {
+              const lagFrame = (curFrame + 4 - (idx + 1)) % 4;
+              ghost.setPosition(kx - (idx + 1) * 18, ky - (idx + 1) * 2).setFrame(lagFrame);
+            });
+          }
           if (this.chaseLabel) {
-            this.chaseLabel.setPosition(wallX - 6, Math.max(96, Math.min(340, this.body.y)));
+            const quips = ['凯尔希体检追捕中!', 'M3，回来打疫苗!', '别跑，把博士放下!'];
+            const qIdx = Math.floor(elapsedMs / 3200) % quips.length;
+            this.chaseLabel.setText(quips[qIdx]);
+            this.chaseLabel.setPosition(Math.max(54, kx), Math.max(46, ky - 82));
+          }
+          // 随行博士以正常人型大小紧跟 M3 身后狂奔（拖尾跟随）
+          if (this.chaseDoctorSprite) {
+            const targetDocX = this.body.x + this.body.width / 2 - this.animState.facing * 36;
+            const targetDocY = this.body.y + this.body.height + 1;
+            const prevDocX = this.chaseDocX;
+            this.chaseDocX += (targetDocX - this.chaseDocX) * 0.18;
+            this.chaseDocY += (targetDocY - this.chaseDocY) * 0.22;
+            const dx = Math.round(this.chaseDocX);
+            const dy = Math.round(this.chaseDocY);
+            const moving = Math.abs(this.chaseDocX - prevDocX) > 0.35 || Math.abs(this.body.velocity.x) > 15;
+            if (!reducedMotion && this.anims.exists('doctor-chase-run')) {
+              if (moving && !this.chaseDoctorSprite.anims.isPlaying) {
+                this.chaseDoctorSprite.play('doctor-chase-run');
+              } else if (!moving && this.chaseDoctorSprite.anims.isPlaying) {
+                this.chaseDoctorSprite.anims.pause();
+                this.chaseDoctorSprite.setFrame(0);
+              }
+            }
+            this.chaseDoctorSprite.setPosition(dx, dy).setFlipX(this.animState.facing === -1);
+            if (this.chaseDoctorTag) {
+              const docLines = ['跑快点!', '凯尔希追上来了!', '逃生艇在前面!'];
+              this.chaseDoctorTag
+                .setText(docLines[Math.floor(elapsedMs / 3400) % docLines.length])
+                .setPosition(dx, dy - 78);
+            }
           }
         }
 

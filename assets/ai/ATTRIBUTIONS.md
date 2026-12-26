@@ -8,6 +8,8 @@
 |---|---|---|---|---|
 | `assets/m3/m3-cat-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照官方四格漫画黑猫 Mon3tr 形象重制为四脚着地奔跑/跳跃姿态，并补充水平挥爪（Row 8）与空中下劈 Pogo（Row 9）动作帧 | 2026-12-26 | 48×48×35 帧（10 行 × 6 列 = 288×480），10 组动作，1px 描边 |
 | `assets/m3/combat-vfx-sheet.png` | Pillow 半像素硬边绘制 | Mon3tr 荧光绿/天青猫爪水平挥击（4 帧）、空中下劈弧光（4 帧）、高能源石虫爆炸冲击波（4 帧）与敌我双态能量弹（4 帧） | 2026-12-26 | 64×48×16 帧（256×192），1px 深渊钢黑描边 |
+| `assets/m3/kaltsit-chase-sheet.png` | Antigravity Nano Banana（参考 PRTS 官方 `Char_003_kalts_echoesofterra.png` 与 `Avg_char_003_kalts_1.png`）+ OpenCV/Pillow 半像素化 | 终章「凯尔希大追捕」手持病历夹板疾驰追捕 4 帧 Q 版精灵表 | 2026-12-26 | 80×80×4 帧（320×80），44 色锁色，1px 深渊钢黑描边 |
+| `assets/m3/doctor-chase-sheet.png` | Antigravity Nano Banana（参考 PRTS 官方 `Avg_avg_npc_048.png` 与 `kaltsit-chase-sheet.png` 比例）+ OpenCV/Pillow 半像素化 | 终章「凯尔希大追捕」随行博士慌张按帽狂奔 4 帧 Q 版精灵表 | 2026-12-26 | 80×80×4 帧（320×80），40 色锁色，1px 深渊钢黑描边 |
 | `assets/m3/npcs-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照 PRTS 官方立绘校准的极境/棘刺/博士半像素角色帧 | 2026-12-26 | 64×64×12 帧，3 组角色 |
 | `assets/m3/npcs-extra-sheet.png` | Blender 5.3.1 (EEVEE 3D-to-Pixel) | 参照 PRTS 可露希尔立绘（含蝠翼无人机）及纸板假博士立牌渲染 | 2026-12-26 | 64×64×8 帧，2 组角色 |
 | `assets/m3/bg-rhodes-interior.png` | Antigravity Nano Banana + Pillow 像素化 | 参考 PRTS 罗德岛走廊与下层甲板立绘生成的舰体舱廊内景视差层 | 2026-12-26 | 768×432，64 色锁色 |
