@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import bgFarUrl from '../../assets/m3/bg-rhodes-far.png';
+import bgMidUrl from '../../assets/m3/bg-rhodes-mid.png';
 import catSheetUrl from '../../assets/m3/m3-cat-sheet.png';
 import npcsSheetUrl from '../../assets/m3/npcs-sheet.png';
 import { createCatAnimState, updateCatAnim, type CatAnimState } from './core/animation';
@@ -23,7 +25,14 @@ import {
   type StoryLine,
   type StoryTriggerKey,
 } from './core/story';
-import { CAT_SHEET_KEY, drawScene, NPC_SHEET_KEY, type SceneVisuals } from './render/drawScene';
+import {
+  BG_FAR_KEY,
+  BG_MID_KEY,
+  CAT_SHEET_KEY,
+  drawScene,
+  NPC_SHEET_KEY,
+  type SceneVisuals,
+} from './render/drawScene';
 import { THEME } from './render/theme';
 import { DECK_LEVEL, DECK_SECTIONS } from './world/deckLevel';
 import { overlaps } from './world/level';
@@ -83,6 +92,12 @@ export function createM3Scene(
         }
         if (!this.textures.exists(NPC_SHEET_KEY)) {
           this.load.spritesheet(NPC_SHEET_KEY, npcsSheetUrl, { frameWidth: 64, frameHeight: 64 });
+        }
+        if (!this.textures.exists(BG_FAR_KEY)) {
+          this.load.image(BG_FAR_KEY, bgFarUrl);
+        }
+        if (!this.textures.exists(BG_MID_KEY)) {
+          this.load.image(BG_MID_KEY, bgMidUrl);
         }
       }
 

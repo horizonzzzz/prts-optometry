@@ -3,6 +3,10 @@ import { Link } from 'react-router-dom';
 import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
 import type { StoryLine } from '../m3/core/story';
+import portraitDoctor from '../../assets/m3/portrait-doctor.png';
+import portraitElysium from '../../assets/m3/portrait-elysium.png';
+import portraitKaltsit from '../../assets/m3/portrait-kaltsit.png';
+import portraitThorns from '../../assets/m3/portrait-thorns.png';
 import recallImage from '../../assets/m3/recall-kaltsit.png';
 import '../styles/m3.scss';
 
@@ -12,6 +16,13 @@ const SPEAKER_CLASS: Record<StoryLine['speaker'], string> = {
   kaltsit: 'm3-comms--kaltsit',
   doctor: 'm3-comms--doctor',
   prts: 'm3-comms--prts',
+};
+
+const SPEAKER_PORTRAIT: Partial<Record<StoryLine['speaker'], string>> = {
+  elysium: portraitElysium,
+  thorns: portraitThorns,
+  kaltsit: portraitKaltsit,
+  doctor: portraitDoctor,
 };
 
 export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
@@ -130,8 +141,18 @@ export default function M3RescuePage() {
             </div>
             {activeStory && (
               <div className={`m3-comms ${SPEAKER_CLASS[activeStory.speaker]}`} role="status" aria-live="polite">
-                <span className="m3-comms__tag">{activeStory.speakerCode} // {activeStory.speakerName}</span>
-                <span className="m3-comms__text">{activeStory.text}</span>
+                {SPEAKER_PORTRAIT[activeStory.speaker] && (
+                  <img
+                    src={SPEAKER_PORTRAIT[activeStory.speaker]}
+                    alt=""
+                    aria-hidden="true"
+                    className="m3-comms__portrait"
+                  />
+                )}
+                <div className="m3-comms__body">
+                  <span className="m3-comms__tag">{activeStory.speakerCode} // {activeStory.speakerName}</span>
+                  <span className="m3-comms__text">{activeStory.text}</span>
+                </div>
               </div>
             )}
             {displayNotice && <p className="m3-notice" role="status">{displayNotice}</p>}

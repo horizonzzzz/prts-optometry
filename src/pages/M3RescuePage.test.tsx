@@ -114,6 +114,7 @@ it('shows tactical HUD, story comms, double jump badge and clear summary', async
   expect(container.querySelector('.m3-chip--boost')?.textContent).toContain('SIGNAL BOOST // 二段跳已上线');
   const comms = container.querySelector('.m3-comms')!;
   expect(comms.className).toContain('m3-comms--elysium');
+  expect(comms.querySelector('img.m3-comms__portrait')).not.toBeNull();
   expect(comms.textContent).toContain('ELYSIUM // 极境');
   expect(comms.textContent).toContain('抓稳了！二段跳，拿去用！');
   await act(async () => report(snap({

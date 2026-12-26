@@ -121,30 +121,45 @@
   50% { filter: brightness(1.35); }
 }
 
-// 非阻塞 PRTS 通讯条
+// 非阻塞 PRTS 通讯条（含半像素干员头像）
 .m3-comms {
   --speaker: var(--m3-sky);
   position: absolute;
   z-index: 4;
-  top: max(72px, calc(env(safe-area-inset-top) + 58px));
+  top: max(70px, calc(env(safe-area-inset-top) + 56px));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: min(540px, calc(100% - 32px));
-  padding: 7px 16px 8px 14px;
+  align-items: center;
+  gap: 12px;
+  width: min(560px, calc(100% - 32px));
+  padding: 7px 16px 8px 10px;
   border-left: 3px solid var(--speaker);
-  background: #0b1016c2;
+  background: #0b1016d4;
   backdrop-filter: blur(6px);
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
   pointer-events: none;
   animation: m3-comms-in .18s ease-out;
 }
+.m3-comms__portrait {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  image-rendering: pixelated;
+  border: 1px solid var(--speaker);
+  background: #0b1016;
+}
+.m3-comms__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .m3-comms--elysium { --speaker: #38BDF8; }
-.m3-comms--thorns { --speaker: #A855F7; }
+.m3-comms--thorns { --speaker: #F0D878; }
 .m3-comms--kaltsit { --speaker: #4ADE80; }
-.m3-comms--doctor { --speaker: #F0D878; }
+.m3-comms--doctor { --speaker: #7DD3FC; }
 .m3-comms--prts { --speaker: #FFD802; }
 .m3-comms__tag {
   color: var(--speaker);

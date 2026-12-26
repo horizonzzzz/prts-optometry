@@ -7,6 +7,8 @@ import { THEME } from './theme';
 
 export const CAT_SHEET_KEY = 'm3-cat-sheet';
 export const NPC_SHEET_KEY = 'm3-npcs-sheet';
+export const BG_FAR_KEY = 'm3-art-bg-far';
+export const BG_MID_KEY = 'm3-art-bg-mid';
 
 export type DecoyVisual = {
   rect: Rect;
@@ -88,18 +90,25 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
   const viewH = RULES.height;
 
   // =========================================================================
-  // L0 - L3：六层视差背景（TileSprite 固定在视口，按 camera.scrollX 比例平铺）
+  // L0 - L3：多层半像素视差背景（优先使用高精半像素无缝卷轴图，保留云雾层次）
   // =========================================================================
+  const hasArtFar = scene.textures.exists(BG_FAR_KEY);
+  const hasArtMid = scene.textures.exists(BG_MID_KEY);
+
   const sky = scene.add.image(0, 0, TEX.sky).setOrigin(0, 0).setDisplaySize(viewW, viewH).setScrollFactor(0).setDepth(0);
   void sky;
 
-  const clouds = scene.add.tileSprite(0, 12, viewW, 180, TEX.clouds).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(0.92);
-  const farHull = scene.add.tileSprite(0, 134, viewW, 220, TEX.farHull).setOrigin(0, 0).setScrollFactor(0).setDepth(4).setAlpha(0.95);
-  const midHull = scene.add.tileSprite(0, 128, viewW, 300, TEX.midHull).setOrigin(0, 0).setScrollFactor(0).setDepth(6).setAlpha(0.94);
+  const clouds = scene.add.tileSprite(0, 12, viewW, 180, TEX.clouds).setOrigin(0, 0).setScrollFactor(0).setDepth(2).setAlpha(hasArtFar ? 0.35 : 0.92);
+  const farHull = hasArtFar
+    ? scene.add.tileSprite(0, 0, viewW, viewH, BG_FAR_KEY).setOrigin(0, 0).setScrollFactor(0).setDepth(3).setAlpha(0.96)
+    : scene.add.tileSprite(0, 134, viewW, 220, TEX.farHull).setOrigin(0, 0).setScrollFactor(0).setDepth(4).setAlpha(0.95);
+  const midHull = hasArtMid
+    ? scene.add.tileSprite(0, viewH - 272, viewW, 272, BG_MID_KEY).setOrigin(0, 0).setScrollFactor(0).setDepth(6).setAlpha(0.88)
+    : scene.add.tileSprite(0, 128, viewW, 300, TEX.midHull).setOrigin(0, 0).setScrollFactor(0).setDepth(6).setAlpha(0.94);
 
   // 环境薄雾带（让背景与 L4 玩法层进一步拉开纵深）
   const haze = scene.add.graphics().setScrollFactor(0).setDepth(7);
-  haze.fillGradientStyle(THEME.skyLow, THEME.skyLow, THEME.horizonGlow, THEME.horizonGlow, 0.05, 0.05, 0.28, 0.28);
+  haze.fillGradientStyle(THEME.skyLow, THEME.skyLow, THEME.horizonGlow, THEME.horizonGlow, 0.04, 0.04, 0.22, 0.22);
   haze.fillRect(0, viewH * 0.45, viewW, viewH * 0.55);
 
   // 世界坐标内的罗德岛舱室背景标识（区域编号牌，随镜头正常移动）
@@ -248,7 +257,7 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
     const thSprite = scene.add.sprite(tx, ty, NPC_SHEET_KEY, 4).setOrigin(0.5, 1).setDepth(14);
     thSprite.play('npc-thorns');
     thornsGlow = scene.add.image(tx + 8, ty - 34, TEX.glowOrb)
-      .setTint(THEME.thornsPurple)
+      .setTint(THEME.amber)
       .setDisplaySize(72, 72)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setAlpha(0.45)
@@ -257,8 +266,8 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
       fontFamily: "Bender, SourceHan, 'Noto Sans SC', sans-serif",
       fontSize: '9px',
       fontStyle: 'bold',
-      color: '#d8b4fe',
-      backgroundColor: '#130c1fcc',
+      color: '#f0d878',
+      backgroundColor: '#19140acc',
       padding: { x: 5, y: 2 },
     }).setOrigin(0.5).setDepth(19);
   }
@@ -457,9 +466,9 @@ export function drawScene(scene: Phaser.Scene, level: Level, reducedMotion: bool
 
   function spawnThornsFx() {
     if (reducedMotion || !level.thorns) return;
-    const ring = scene.add.circle(thornsPos.x, thornsPos.y, 12).setStrokeStyle(2, THEME.thornsPurple, 1).setDepth(20);
+    const ring = scene.add.circle(thornsPos.x, thornsPos.y, 12).setStrokeStyle(2, THEME.amber, 1).setDepth(20);
     fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: 420, grow: 3.2 });
-    addSparkBurst(thornsPos.x, thornsPos.y, THEME.thornsGlow, 10, 95);
+    addSparkBurst(thornsPos.x, thornsPos.y, THEME.yellow, 10, 95);
   }
 
   function spawnDecoyBreakFx(x: number, y: number) {
