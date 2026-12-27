@@ -90,24 +90,24 @@ export const ABILITY_UNLOCKS: Readonly<Record<AbilityUnlockId, AbilityUnlockDef>
 
 export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine[]>> = {
   start: [
-    line('start-1', 'kaltsit', 'M3，三秒内回医务室。', 2400),
+    line('start-1', 'kaltsit', 'Mon3tr，马上返回医务室。', 2400),
   ],
   elysium_near: [
-    line('elysium-near-1', 'elysium', '喂！别看天线了，先救帅哥！', 2400),
+    line('elysium-near-1', 'elysium', '喂！别乱看了，先救帅哥！', 2400),
   ],
   elysium_rescue: [
-    line('elysium-rescue-1', 'elysium', '谢了！信号推进模块借你，空中能再蹬一脚！', 2600),
+    line('elysium-rescue-1', 'elysium', '谢了！推进模块借你，空中能再蹬一脚！', 2600),
   ],
   thorns_cameo: [
-    line('thorns-cameo-1', 'thorns', '极境挂那像断网的塔。至高之术借你，冲刺时能穿过一切。', 2800),
+    line('thorns-cameo-1', 'thorns', '至高之术借你，冲刺时能穿过一切。', 2800),
   ],
   closure_near: [
     line('closure-near-1', 'closure', '哟，凯尔希家的小猫来进货啦？', 2300),
-    line('closure-near-2', 'mon3tr', '我才不是小猫！顺便，零件不许按原价卖我。', 2400),
+    line('closure-near-2', 'mon3tr', '我才不是小猫！零件给我打个折。', 2400),
   ],
   closure_gift: [
-    line('closure-gift-1', 'closure', '冲刺推进器送你啦！顺便来采购部逛逛~', 2500),
-    line('closure-gift-2', 'mon3tr', '哼，总算有件靠谱装备……账单别寄给凯尔希。', 2500),
+    line('closure-gift-1', 'closure', '冲刺推进器送你啦！', 2500),
+    line('closure-gift-2', 'mon3tr', '总算有件靠谱装备……', 2500),
   ],
   closure_shop_buy: [
     line('closure-shop-buy-1', 'mon3tr', '装备收下了。要是劣质货，我立刻回来拆店。', 2300),
@@ -143,7 +143,7 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
   ],
   prts_core_scare: [
     line('prts-core-scare-1', 'priestess', '……小东西，别乱碰我的终端。', 2600),
-    line('prts-core-scare-2', 'kaltsit', 'M3！立刻撤离底层核心区！', 2400),
+    line('prts-core-scare-2', 'kaltsit', 'Mon3tr！立刻撤离底层核心区！', 2400),
   ],
   prts_boss_start: [
     line('prts-boss-start-1', 'prts', '底层防卫协议启动。清除未授权接入单元。', 2500),
@@ -167,7 +167,7 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
   fake_doctor: [
     line('fake-doctor-1', 'closure', '哈哈，博士等身立牌附赠弹簧拳套！惊喜吗？', 2400),
     line('fake-doctor-2', 'mon3tr', '唔……痛死了！可露希尔你绝对是公报私仇！', 2400),
-    line('fake-doctor-3', 'doctor', '……别跟立牌较劲了，真人在前面挂着！', 2200),
+    line('fake-doctor-3', 'doctor', '……别跟立牌较劲了，我在前面！', 2200),
   ],
   originite_pickup: [
     line('originite-pickup-1', 'closure', '喂！那是我的私房源石！', 2200),
@@ -216,7 +216,7 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
   ],
   chase_start: [
     line('chase-start-1', 'doctor', '快跑！凯尔希提着体检表追上来了！', 2400),
-    line('chase-start-2', 'kaltsit', 'M3，博士，你们俩今天谁也别想溜。', 2500),
+    line('chase-start-2', 'kaltsit', 'Mon3tr，博士，你们俩今天谁也别想溜。', 2500),
   ],
   chase_caught: [
     line('chase-caught-1', 'kaltsit', '抓到了。给我老实站好，别再乱跑。', 2200),
@@ -224,10 +224,10 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
 };
 
 export const MON3TR_HURT_LINES: readonly StoryLine[] = [
-  line('mon3tr-hurt-1', 'mon3tr', '嗷！好痛……我的晶簇差点磕掉一块！', 2200),
-  line('mon3tr-hurt-2', 'mon3tr', '嘶——谁设计的罗德岛甲板，全拆了算了！', 2300),
-  line('mon3tr-hurt-3', 'mon3tr', '痛痛痛！凯尔希绝对不许知道我在这摔了！', 2300),
-  line('mon3tr-hurt-4', 'mon3tr', '可恶……爪子滑了一下，不算我输！', 2200),
+  line('mon3tr-hurt-1', 'mon3tr', '嗷！好痛……我的爪子差点磕掉一块！', 2200),
+  line('mon3tr-hurt-2', 'mon3tr', '嘶——谁设计的罗德岛甲板！', 2300),
+  line('mon3tr-hurt-3', 'mon3tr', '痛痛痛！', 2300),
+  line('mon3tr-hurt-4', 'mon3tr', '可恶……爪子滑了一下。', 2200),
 ];
 
 export const MON3TR_SHIELD_BREAK_LINES: readonly StoryLine[] = [
