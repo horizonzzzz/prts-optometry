@@ -71,6 +71,8 @@ export type M3AudioController = Readonly<{
   setRoomTheme(theme: RoomTheme): void;
   setBgmOverride(track: M3BgmTrackId | null, fadeMs?: number): void;
   setMuted(muted: boolean): void;
+  setBgmVolume(volume: number): void;
+  setSfxVolume(volume: number): void;
   setDucked(ducked: boolean, factor?: number): void;
   playSfx(kind: M3SfxKind): void;
   destroy(): void;
@@ -107,6 +109,8 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
   let disposed = false;
   let unlocked = false;
   let muted = false;
+  let bgmVolume = 1;
+  let sfxVolume = 1;
   let hidden = typeof document !== 'undefined' ? document.hidden : false;
   let roomTrack: M3BgmTrackId = 'rhodes';
   let overrideTrack: M3BgmTrackId | null = null;
@@ -172,7 +176,7 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
   function applyVolumes() {
     for (const slot of slots.values()) {
       const base = getTrackBaseVolume(slot.id);
-      const effective = muted || hidden ? 0 : Math.max(0, Math.min(1, base * slot.level * duckLevel));
+      const effective = muted || hidden ? 0 : Math.max(0, Math.min(1, base * bgmVolume * slot.level * duckLevel));
       slot.audio.volume = effective;
       if (effective <= 0.001 && slot.targetLevel === 0 && !slot.audio.paused) {
         slot.audio.pause();
@@ -305,8 +309,9 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
     if (opts.f1 !== undefined && opts.f1 > 0) {
       osc.frequency.exponentialRampToValueAtTime(opts.f1, start + opts.duration);
     }
+    const scaledGain = Math.max(0.0001, opts.gain * sfxVolume);
     g.gain.setValueAtTime(0.0008, start);
-    g.gain.linearRampToValueAtTime(opts.gain, start + Math.min(0.015, opts.duration * 0.25));
+    g.gain.linearRampToValueAtTime(scaledGain, start + Math.min(0.015, opts.duration * 0.25));
     g.gain.exponentialRampToValueAtTime(0.0008, start + opts.duration);
     osc.connect(g);
     g.connect(audioCtx.destination);
@@ -335,7 +340,7 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
       filter.frequency.exponentialRampToValueAtTime(opts.freq1, start + opts.duration);
     }
     const g = audioCtx.createGain();
-    g.gain.setValueAtTime(opts.gain, start);
+    g.gain.setValueAtTime(Math.max(0.0001, opts.gain * sfxVolume), start);
     g.gain.exponentialRampToValueAtTime(0.0008, start + opts.duration);
     src.connect(filter);
     filter.connect(g);
@@ -345,7 +350,7 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
   }
 
   function playSfx(kind: M3SfxKind) {
-    if (disposed || muted || hidden) return;
+    if (disposed || muted || hidden || sfxVolume <= 0.001) return;
     const audioCtx = ensureContext();
     if (!audioCtx) return;
 
@@ -605,6 +610,13 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
           transitionBgm(desiredTrack, 350);
         }
       }
+    },
+    setBgmVolume(nextVolume: number) {
+      bgmVolume = Math.max(0, Math.min(1, Number.isFinite(nextVolume) ? nextVolume : 1));
+      applyVolumes();
+    },
+    setSfxVolume(nextVolume: number) {
+      sfxVolume = Math.max(0, Math.min(1, Number.isFinite(nextVolume) ? nextVolume : 1));
     },
     setDucked(ducked: boolean, factor = M3_DUCK_FACTOR) {
       targetDuck = ducked ? factor : 1;

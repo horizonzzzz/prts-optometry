@@ -1,5 +1,8 @@
 import Phaser from 'phaser';
 import { createHudScene, type HudState } from './render/hudScene';
+import { createTitleScene, type TitleButtonId } from './render/titleScene';
+import { clearM3Save, hasCheckpointSave, loadM3Save, saveM3Save } from './core/save';
+import type { M3Settings } from './core/settings';
 import { ABILITY_DURATION_MS } from './ui/hudModel';
 import bgCargoUrl from '../../assets/m3/bg-rhodes-cargo.png';
 import bgCommandUrl from '../../assets/m3/bg-rhodes-command.png';
@@ -196,15 +199,25 @@ export type M3SceneSnapshot = Readonly<{
 
 export type M3SceneOptions = Readonly<{
   gymMode?: boolean;
+  showTitle?: boolean;
+  initialSettings?: M3Settings;
+  onTitleAction?: (action: TitleButtonId) => void;
+  onHasSaveChange?: (hasSave: boolean) => void;
 }>;
 
 export type M3Scene = {
   retry(): void;
+  startGame?(): void;
+  continueGame?(): boolean;
+  returnToTitle?(): void;
   restartFull?(): void;
   fastTravel?(roomId: RoomId): void;
   setPaused?(paused: boolean, reason?: 'map' | 'shop'): void;
+  setTitleModalOpen?(open: boolean): void;
   unlockAudio?(): void;
   setMuted?(muted: boolean): void;
+  setBgmVolume?(volume: number): void;
+  setSfxVolume?(volume: number): void;
   buyItem?(itemId: ShopItemId): ShopPurchaseResult;
   gymToggleDoubleJump?(): void;
   gymToggleDash?(): void;
@@ -297,6 +310,8 @@ export function createM3Scene(
   options?: M3SceneOptions,
 ): Promise<M3Scene> {
   const gymMode = Boolean(options?.gymMode);
+  const showTitle = Boolean(options?.showTitle) && !gymMode;
+  const initialSettings = options?.initialSettings;
   const reducedMotion = typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -305,7 +320,13 @@ export function createM3Scene(
     let disposed = false;
     let resolved = false;
     let paused = false;
-    const hud: HudState = { muted: false, paused: false };
+    let titleActive = showTitle;
+    let titleModalOpen = false;
+    let worldBooted = false;
+    const hud: HudState = {
+      muted: Boolean(initialSettings?.muted),
+      paused: showTitle,
+    };
 
     // 跨房间持久状态留在场景外层，切房 restart 时不会丢失
     let run: Run = gymMode
@@ -328,14 +349,220 @@ export function createM3Scene(
     let quickRespawnAt: number | undefined;
     let lastAbilityUnlock: M3AbilityUnlockEvent | undefined;
     const audio = createM3Audio(reducedMotion);
+    if (initialSettings) {
+      audio.setBgmVolume(initialSettings.bgmVolume);
+      audio.setSfxVolume(initialSettings.sfxVolume);
+      audio.setMuted(initialSettings.muted);
+    }
     const collectedSanity = new Set<string>();
     const collectedShield = new Set<string>();
     const activatedCheckpoints = new Set<string>();
     const unlockedCheckpointRooms = new Set<RoomId>();
     const scarredPranksByRoom = new Map<RoomId, Set<string>>();
     let activeSceneRef: RhodesWorldScene | null = null;
+    let game: Phaser.Game;
+
+    function persistCheckpointSave() {
+      if (gymMode || chaseMode || run.status !== 'playing') return;
+      if (!run.checkpointRoomId || !run.checkpointPos) return;
+      saveM3Save({
+        version: 1,
+        run,
+        activatedCheckpoints: [...activatedCheckpoints],
+        unlockedCheckpointRooms: [...unlockedCheckpointRooms],
+        collectedSanity: [...collectedSanity],
+        collectedShield: [...collectedShield],
+        savedAt: Date.now(),
+      });
+      options?.onHasSaveChange?.(true);
+    }
+
+    function resetFreshRunState() {
+      chaseMode = false;
+      run = gymMode
+        ? {
+          ...createRun(TOTAL_ORIGINITE_COUNT),
+          hasDoubleJump: true,
+          hasDash: true,
+          shield: 1,
+          sectionTitle: GYM_WAREHOUSE.room.title,
+          currentRoomId: GYM_WAREHOUSE.room.id,
+        }
+        : createRun(TOTAL_ORIGINITE_COUNT);
+      storyFeed = createStoryFeed();
+      prtsScareAt = undefined;
+      prtsBossRewardModalAt = undefined;
+      quickRespawnAt = undefined;
+      lastAbilityUnlock = undefined;
+      collectedSanity.clear();
+      collectedShield.clear();
+      activatedCheckpoints.clear();
+      unlockedCheckpointRooms.clear();
+      scarredPranksByRoom.clear();
+      worldBooted = false;
+    }
+
+    function buildSceneApi(): M3Scene {
+      return {
+        retry: () => activeSceneRef?.retry(false),
+        startGame: () => {
+          if (disposed || !titleActive) return;
+          resetFreshRunState();
+          titleActive = false;
+          titleModalOpen = false;
+          hud.paused = false;
+          paused = false;
+          audio.unlock();
+          audio.setBgmOverride(null, 300);
+          audio.playSfx('checkpoint');
+          input.clear();
+          const initial = getInitialSpawn();
+          game.scene.stop('M3TitleScene');
+          game.scene.start('RhodesWorldScene', {
+            roomId: initial.roomId,
+            spawnX: initial.x,
+            spawnY: initial.y,
+            facing: 1,
+            chase: false,
+          });
+        },
+        continueGame: () => {
+          if (disposed || !titleActive || gymMode) return false;
+          const saved = loadM3Save();
+          if (!hasCheckpointSave(saved) || !saved.run.checkpointRoomId || !saved.run.checkpointPos) {
+            options?.onHasSaveChange?.(false);
+            return false;
+          }
+          chaseMode = false;
+          run = {
+            ...saved.run,
+            status: 'playing',
+            hp: saved.run.maxHp,
+          };
+          storyFeed = createStoryFeed();
+          prtsScareAt = undefined;
+          prtsBossRewardModalAt = undefined;
+          quickRespawnAt = undefined;
+          lastAbilityUnlock = undefined;
+          collectedSanity.clear();
+          saved.collectedSanity.forEach((id) => collectedSanity.add(id));
+          collectedShield.clear();
+          saved.collectedShield.forEach((id) => collectedShield.add(id));
+          activatedCheckpoints.clear();
+          saved.activatedCheckpoints.forEach((id) => activatedCheckpoints.add(id));
+          unlockedCheckpointRooms.clear();
+          saved.unlockedCheckpointRooms.forEach((id) => unlockedCheckpointRooms.add(id));
+          scarredPranksByRoom.clear();
+          worldBooted = true;
+          titleActive = false;
+          titleModalOpen = false;
+          hud.paused = false;
+          paused = false;
+          audio.unlock();
+          audio.setBgmOverride(null, 300);
+          audio.playSfx('checkpoint');
+          input.clear();
+          game.scene.stop('M3TitleScene');
+          game.scene.start('RhodesWorldScene', {
+            roomId: saved.run.checkpointRoomId,
+            spawnX: saved.run.checkpointPos.x,
+            spawnY: saved.run.checkpointPos.y,
+            facing: 1,
+            chase: false,
+          });
+          return true;
+        },
+        returnToTitle: () => {
+          if (disposed || gymMode || titleActive) return;
+          persistCheckpointSave();
+          titleActive = true;
+          titleModalOpen = false;
+          paused = false;
+          hud.paused = true;
+          input.clear();
+          activeSceneRef?.clearClock();
+          audio.setDucked(false);
+          audio.setBgmOverride('silence', 260);
+          game.scene.stop('RhodesWorldScene');
+          game.scene.start('M3TitleScene');
+          options?.onHasSaveChange?.(hasCheckpointSave(loadM3Save()));
+        },
+        restartFull: () => activeSceneRef?.retry(true),
+        fastTravel: (targetRoomId: RoomId) => activeSceneRef?.fastTravelToCheckpoint(targetRoomId),
+        setPaused: (nextPaused: boolean, reason?: 'map' | 'shop') => {
+          paused = nextPaused;
+          hud.paused = nextPaused || titleActive;
+          if (nextPaused) {
+            input.clear();
+            activeSceneRef?.clearClock();
+            audio.setDucked(true, reason === 'shop' ? 0.78 : 0.35);
+          } else {
+            audio.setDucked(false);
+          }
+        },
+        setTitleModalOpen: (open: boolean) => {
+          titleModalOpen = open;
+        },
+        unlockAudio: () => audio.unlock(),
+        setMuted: (nextMuted: boolean) => {
+          hud.muted = nextMuted;
+          audio.setMuted(nextMuted);
+        },
+        setBgmVolume: (volume: number) => audio.setBgmVolume(volume),
+        setSfxVolume: (volume: number) => audio.setSfxVolume(volume),
+        buyItem: (itemId: ShopItemId) => {
+          const res = buyShopItem(run, itemId);
+          audio.playSfx(res.bought ? 'shopBuy' : 'shopFail');
+          if (res.bought) {
+            run = res.run;
+            activeSceneRef?.onShopPurchase();
+            activeSceneRef?.emitSnapshot(true);
+          }
+          return res;
+        },
+        gymToggleDoubleJump: () => {
+          if (!gymMode) return;
+          run = { ...run, hasDoubleJump: !run.hasDoubleJump };
+          activeSceneRef?.emitSnapshot(true);
+        },
+        gymToggleDash: () => {
+          if (!gymMode) return;
+          run = { ...run, hasDash: !run.hasDash };
+          activeSceneRef?.emitSnapshot(true);
+        },
+        gymToggleWind: () => {
+          if (!gymMode) return;
+          gymWindEnabled = !gymWindEnabled;
+          activeSceneRef?.emitSnapshot(true);
+        },
+        gymTeleport: (zoneId: string) => {
+          if (!gymMode) return;
+          activeSceneRef?.teleportToGymZone(zoneId);
+        },
+        gymResetTargets: () => {
+          if (!gymMode) return;
+          chaseMode = false;
+          activeSceneRef?.resetGymTargets();
+        },
+        gymStartChase: () => {
+          if (!gymMode) return;
+          run = { ...run, status: 'playing', hp: run.maxHp, shield: Math.max(1, run.shield), hasDoubleJump: true, hasDash: true };
+          storyFeed = createStoryFeed();
+          activeSceneRef?.startChaseFinale();
+        },
+        destroy: () => {
+          disposed = true;
+          input.clear();
+          audio.destroy();
+          game.destroy(true);
+        },
+      };
+    }
 
     class RhodesWorldScene extends Phaser.Scene {
+      constructor() {
+        super({ key: 'RhodesWorldScene' });
+      }
       private room!: WorldRoom;
       private player!: Phaser.GameObjects.Rectangle;
       private body!: Phaser.Physics.Arcade.Body;
@@ -993,7 +1220,8 @@ export function createM3Scene(
             timeMs: elapsedMs,
           });
 
-          if (!resolved) {
+          if (!worldBooted) {
+            worldBooted = true;
             if (!gymMode) this.triggerNarrative('start');
           } else if (this.room.enterStory && !gymMode) {
             this.triggerNarrative(this.room.enterStory);
@@ -1002,73 +1230,7 @@ export function createM3Scene(
 
           if (!resolved) {
             resolved = true;
-            resolve({
-              retry: () => activeSceneRef?.retry(false),
-              restartFull: () => activeSceneRef?.retry(true),
-              fastTravel: (targetRoomId: RoomId) => activeSceneRef?.fastTravelToCheckpoint(targetRoomId),
-              setPaused: (nextPaused: boolean, reason?: 'map' | 'shop') => {
-                paused = nextPaused;
-                hud.paused = nextPaused;
-                if (nextPaused) {
-                  input.clear();
-                  activeSceneRef?.clearClock();
-                  audio.setDucked(true, reason === 'shop' ? 0.78 : 0.35);
-                } else {
-                  audio.setDucked(false);
-                }
-              },
-              unlockAudio: () => audio.unlock(),
-              setMuted: (nextMuted: boolean) => {
-                hud.muted = nextMuted;
-                audio.setMuted(nextMuted);
-              },
-              buyItem: (itemId: ShopItemId) => {
-                const res = buyShopItem(run, itemId);
-                audio.playSfx(res.bought ? 'shopBuy' : 'shopFail');
-                if (res.bought) {
-                  run = res.run;
-                  activeSceneRef?.onShopPurchase();
-                  activeSceneRef?.emitSnapshot(true);
-                }
-                return res;
-              },
-              gymToggleDoubleJump: () => {
-                if (!gymMode) return;
-                run = { ...run, hasDoubleJump: !run.hasDoubleJump };
-                activeSceneRef?.emitSnapshot(true);
-              },
-              gymToggleDash: () => {
-                if (!gymMode) return;
-                run = { ...run, hasDash: !run.hasDash };
-                activeSceneRef?.emitSnapshot(true);
-              },
-              gymToggleWind: () => {
-                if (!gymMode) return;
-                gymWindEnabled = !gymWindEnabled;
-                activeSceneRef?.emitSnapshot(true);
-              },
-              gymTeleport: (zoneId: string) => {
-                if (!gymMode) return;
-                activeSceneRef?.teleportToGymZone(zoneId);
-              },
-              gymResetTargets: () => {
-                if (!gymMode) return;
-                chaseMode = false;
-                activeSceneRef?.resetGymTargets();
-              },
-              gymStartChase: () => {
-                if (!gymMode) return;
-                run = { ...run, status: 'playing', hp: run.maxHp, shield: Math.max(1, run.shield), hasDoubleJump: true, hasDash: true };
-                storyFeed = createStoryFeed();
-                activeSceneRef?.startChaseFinale();
-              },
-              destroy: () => {
-                disposed = true;
-                input.clear();
-                audio.destroy();
-                game.destroy(true);
-              },
-            });
+            resolve(buildSceneApi());
           }
         } catch (error) {
           if (!resolved) {
@@ -2446,6 +2608,7 @@ export function createM3Scene(
               activatedCheckpoints.add(cpKey);
               unlockedCheckpointRooms.add(roomId);
               run = activateRoomCheckpoint(refilled, globalIdx, roomId, pos);
+              persistCheckpointSave();
               this.visuals.activateCheckpointVisual(idx);
               audio.playSfx('checkpoint');
               if (firstTime) this.triggerNarrative('checkpoint');
@@ -3051,6 +3214,10 @@ export function createM3Scene(
           input.clear();
           run = next;
           if (next.status === 'complete') {
+            if (!gymMode) {
+              clearM3Save();
+              options?.onHasSaveChange?.(false);
+            }
             audio.playSfx('victory');
             audio.setDucked(true, 0.45);
             this.triggerNarrative('goal_doctor');
@@ -3150,8 +3317,21 @@ export function createM3Scene(
       }
     }
 
-    let game: Phaser.Game;
     try {
+      const TitleScene = createTitleScene(host, reducedMotion, {
+        onAction: (action) => options?.onTitleAction?.(action),
+        hasSave: () => !gymMode && hasCheckpointSave(loadM3Save()),
+        isModalOpen: () => titleModalOpen,
+        onReady: () => {
+          host.querySelector('canvas')?.setAttribute('aria-hidden', 'true');
+          options?.onHasSaveChange?.(!gymMode && hasCheckpointSave(loadM3Save()));
+          if (!resolved && !disposed) {
+            resolved = true;
+            resolve(buildSceneApi());
+          }
+        },
+      });
+      const HudScene = createHudScene(host, hud, reducedMotion);
       game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: host,
@@ -3172,7 +3352,7 @@ export function createM3Scene(
             customUpdate: true,
           },
         },
-        scene: [RhodesWorldScene, createHudScene(host, hud, reducedMotion)],
+        scene: showTitle ? [TitleScene, RhodesWorldScene, HudScene] : [RhodesWorldScene, HudScene],
       });
     } catch (error) {
       reject(error);

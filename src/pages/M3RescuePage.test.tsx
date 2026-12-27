@@ -38,11 +38,17 @@ afterEach(async () => {
   vi.resetAllMocks();
 });
 
+async function enterFromTitle(container: HTMLElement) {
+  const start = container.querySelector<HTMLButtonElement>('.m3-title-hit--start');
+  if (start) await act(async () => start.click());
+}
+
 it('clears held keyboard input on blur and retry, focuses retry, destroys on unmount', async () => {
   let input!: GameInput;
   let report!: Parameters<typeof createM3Scene>[2];
   const scene: M3Scene = {
     destroy: vi.fn(),
+    startGame: vi.fn(),
     retry: vi.fn(() => report(snap({ ...createRun(), recallCount: 1 }))),
     restartFull: vi.fn(() => report(snap(createRun()))),
   };
@@ -56,6 +62,7 @@ it('clears held keyboard input on blur and retry, focuses retry, destroys on unm
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  await enterFromTitle(container);
   const area = container.querySelector<HTMLElement>('.m3-play')!;
   expect(container.querySelector('.terminal-header, .terminal-footer')).toBeNull();
   const fullscreen = container.querySelector<HTMLButtonElement>('[aria-label="切换全屏"]')!;
@@ -131,6 +138,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  await enterFromTitle(container);
   expect(container.querySelector('.m3-location, .m3-comms, .m3-ability-banner, .m3-minimap svg')).toBeNull();
   const status = container.querySelector('.m3-status-text')!;
   expect(status.textContent).toContain('MED-01 · 医务室逃脱廊');
@@ -336,7 +344,7 @@ it('renders virtual joystick + attack controls and supports ?gym=1 quick bar', a
     gymResetTargets: vi.fn(),
   };
   vi.mocked(createM3Scene).mockImplementation(async (_host, _controls, onStatus, options) => {
-    expect(options).toEqual({ gymMode: true });
+    expect(options).toMatchObject({ gymMode: true });
     onStatus({
       run: { ...createRun(), hasDoubleJump: true, hasDash: true, sectionTitle: 'GYM-00 · 罗德岛实验大仓库' },
       gymMode: true,
@@ -406,6 +414,7 @@ it('hides on-screen touch controls on desktop fine-pointer devices until touch i
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  await enterFromTitle(container);
 
   expect(container.querySelector('.m3-controls--move')).toBeNull();
   expect(container.querySelector('.m3-controls--jump')).toBeNull();
@@ -452,6 +461,7 @@ it('auto-requests landscape fullscreen from IndexPage on coarse touch devices an
     root = createRoot(container);
     await act(async () => root!.render(<MemoryRouter><IndexPage /></MemoryRouter>));
     const m3Link = container.querySelector<HTMLAnchorElement>('.terminal-module--m3')!;
+    expect(m3Link.textContent).toContain('拯救大兵博士');
     await act(async () => { m3Link.click(); });
     expect(requestFullscreen).toHaveBeenCalledOnce();
     expect(lock).toHaveBeenCalledWith('landscape');
@@ -503,4 +513,96 @@ it('auto-requests landscape fullscreen from IndexPage on coarse touch devices an
     if (origFsEl) Object.defineProperty(document, 'fullscreenElement', origFsEl);
     else delete (document as { fullscreenElement?: Element | null }).fullscreenElement;
   }
+});
+
+it('shows title screen actions (start, settings, back) and persists audio/touch settings', async () => {
+  window.localStorage.clear();
+  const scene: M3Scene = {
+    retry: vi.fn(),
+    startGame: vi.fn(),
+    setTitleModalOpen: vi.fn(),
+    unlockAudio: vi.fn(),
+    setMuted: vi.fn(),
+    setBgmVolume: vi.fn(),
+    setSfxVolume: vi.fn(),
+    destroy: vi.fn(),
+  };
+  vi.mocked(createM3Scene).mockImplementation(async (_host, _controls, onStatus, options) => {
+    expect(options?.showTitle).toBe(true);
+    onStatus(snap());
+    return scene;
+  });
+
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+
+  expect(container.querySelector('.m3-title-hit--start')?.textContent).toBe('开始游戏');
+  expect(container.querySelector('.m3-title-hit--settings')?.textContent).toBe('设置');
+  expect(container.querySelector('.m3-title-hit--back')?.getAttribute('href')).toBe('/index');
+  expect(container.querySelector('.m3-tools')).toBeNull();
+  expect(container.querySelector('.m3-controls--move')).toBeNull();
+
+  // 打开设置弹窗并调整音量与触控显示
+  await act(async () => container!.querySelector<HTMLButtonElement>('.m3-title-hit--settings')!.click());
+  expect(container.querySelector('.m3-settings-modal')).not.toBeNull();
+  expect(scene.setTitleModalOpen).toHaveBeenLastCalledWith(true);
+
+  const bgmSlider = container.querySelector<HTMLInputElement>('[aria-label="背景音乐音量"]')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(bgmSlider, '40');
+    bgmSlider.dispatchEvent(new Event('input', { bubbles: true }));
+    bgmSlider.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(scene.setBgmVolume).toHaveBeenLastCalledWith(0.4);
+
+  const muteBtn = container.querySelector<HTMLButtonElement>('.m3-setting-toggle')!;
+  await act(async () => muteBtn.click());
+  expect(scene.setMuted).toHaveBeenLastCalledWith(true);
+
+  const alwaysTouchBtn = [...container.querySelectorAll<HTMLButtonElement>('.m3-setting-seg__btn')]
+    .find((b) => b.textContent === '始终显示')!;
+  await act(async () => alwaysTouchBtn.click());
+
+  await act(async () => container!.querySelector<HTMLButtonElement>('.m3-settings-close')!.click());
+  expect(container.querySelector('.m3-settings-modal')).toBeNull();
+  expect(scene.setTitleModalOpen).toHaveBeenLastCalledWith(false);
+
+  // 点击开始游戏进入实机画面，且「始终显示」触控按键已生效、无 G 调试按钮、左上角返回回到标题页
+  await act(async () => container!.querySelector<HTMLButtonElement>('.m3-title-hit--start')!.click());
+  expect(scene.startGame).toHaveBeenCalledOnce();
+  expect(scene.unlockAudio).toHaveBeenCalled();
+  expect(container.querySelector('.m3-title-hits')).toBeNull();
+  expect(container.querySelector('.m3-tools')).not.toBeNull();
+  expect(container.querySelector('.m3-tool--gym')).toBeNull();
+  expect(container.querySelector('.m3-controls--move')).not.toBeNull();
+  expect(window.localStorage.getItem('prts-m3-settings-v1')).toContain('"bgmVolume":0.4');
+
+  // 有检查点存档时返回标题画面应显示「继续游戏」并支持从存档点继续
+  scene.returnToTitle = vi.fn();
+  scene.continueGame = vi.fn(() => true);
+  window.localStorage.setItem('prts-m3-save-v1', JSON.stringify({
+    version: 1,
+    run: {
+      ...createRun(),
+      checkpointIndex: 1,
+      checkpointRoomId: 'lower_cargo',
+      checkpointPos: { x: 120, y: 340 },
+    },
+    activatedCheckpoints: ['lower_cargo:0'],
+    unlockedCheckpointRooms: ['lower_cargo'],
+    collectedSanity: [],
+    collectedShield: [],
+    savedAt: Date.now(),
+  }));
+  const backBtn = container.querySelector<HTMLButtonElement>('[aria-label="返回标题画面"]')!;
+  await act(async () => backBtn.click());
+  expect(scene.returnToTitle).toHaveBeenCalledOnce();
+  const continueBtn = container.querySelector<HTMLButtonElement>('.m3-title-hit--continue')!;
+  expect(continueBtn.textContent).toBe('继续游戏');
+  await act(async () => continueBtn.click());
+  expect(scene.continueGame).toHaveBeenCalledOnce();
+  expect(container.querySelector('.m3-title-hits')).toBeNull();
 });

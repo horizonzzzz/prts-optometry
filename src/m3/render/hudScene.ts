@@ -31,7 +31,6 @@ const glyphs = {
   map: [49, 79, 73, 73, 73, 121, 70],
   audio: [8, 26, 57, 121, 57, 26, 8],
   muted: [8, 24, 53, 114, 53, 24, 8],
-  gym: [62, 65, 64, 79, 67, 65, 62],
   help: [62, 99, 3, 14, 12, 0, 12],
 };
 
@@ -70,16 +69,12 @@ function icon(layer: Layer, x: number, y: number, texture: string, size: number)
 function drawTools(layer: Layer, gym: boolean, muted: boolean) {
   const buttons: (keyof typeof glyphs)[] = ['back', 'full'];
   if (!gym) buttons.push('map');
-  buttons.push(muted ? 'muted' : 'audio', 'gym', 'help');
+  buttons.push(muted ? 'muted' : 'audio', 'help');
   buttons.forEach((key, i) => {
     const x = i * (TOOL_SIZE + TOOL_GAP);
-    const color = key === 'gym' || key === 'help' ? THEME.yellow : key === 'audio' ? THEME.green
+    const color = key === 'help' ? THEME.yellow : key === 'audio' ? THEME.green
       : key === 'muted' ? THEME.hazardGlow : key === 'map' ? sky : white;
     const g = panel(layer, x, 0, TOOL_SIZE, TOOL_SIZE, color);
-    if (gym && key === 'gym') {
-      label(layer, x + 10, 8, '主', 15, color);
-      return;
-    }
     glyphs[key].forEach((row, j) => {
       for (let k = 0; k < 7; k++) {
         if (row & (64 >> k)) rect(g, x + 10 + k * 2, 10 + j * 2, 2, 2, color);

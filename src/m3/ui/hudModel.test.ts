@@ -10,7 +10,7 @@ it('keeps the map below the toolbar and accounts for the canvas scale and safe i
     expect(layout.right * layout.sx).toBeLessThanOrEqual(width - 24);
     expect(layout.y * layout.sy).toBeGreaterThanOrEqual(12);
     expect(layout.mapY).toBeGreaterThan(layout.y + TOOL_SIZE);
-    expect(layout.x + 6 * TOOL_SIZE + 5 * TOOL_GAP).toBeLessThan(layout.battleX);
+    expect(layout.x + 5 * TOOL_SIZE + 4 * TOOL_GAP).toBeLessThan(layout.battleX);
     expect(layout.battleX + layout.battleWidth).toBeLessThan(layout.right - 218);
     expect(layout.storyX + 292).toBeLessThan(layout.right - 218);
   }

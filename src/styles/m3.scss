@@ -986,3 +986,160 @@
 @media (hover: none), (pointer: coarse) {
   .m3-overlay .m3-map-modal__head h2 { font-size: 14px; }
 }
+
+// 标题画面透明无障碍热区：视觉由 Phaser M3TitleScene 原生半像素绘制
+.m3-title-hits {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.m3-title-hit {
+  position: absolute;
+  pointer-events: auto;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  font-size: 0;
+  text-decoration: none;
+  cursor: pointer;
+}
+.m3-title-hit--continue {
+  left: var(--m3-title-continue-left, 68.5%);
+  top: var(--m3-title-continue-top, 47.2%);
+  width: var(--m3-title-continue-width, 25.5%);
+  height: var(--m3-title-continue-height, 9.7%);
+}
+.m3-title-hit--start {
+  left: var(--m3-title-start-left, 68.5%);
+  top: var(--m3-title-start-top, 49.1%);
+  width: var(--m3-title-start-width, 25.5%);
+  height: var(--m3-title-start-height, 11.1%);
+}
+.m3-title-hit--settings {
+  left: var(--m3-title-settings-left, 68.5%);
+  top: var(--m3-title-settings-top, 63.4%);
+  width: var(--m3-title-settings-width, 25.5%);
+  height: var(--m3-title-settings-height, 9.7%);
+}
+.m3-title-hit--back {
+  left: var(--m3-title-back-left, 68.5%);
+  top: var(--m3-title-back-top, 76.4%);
+  width: var(--m3-title-back-width, 25.5%);
+  height: var(--m3-title-back-height, 9.7%);
+}
+.m3-title-hits--save .m3-title-hit--start {
+  top: var(--m3-title-start-top, 59.3%);
+  height: var(--m3-title-start-height, 9.3%);
+}
+.m3-title-hits--save .m3-title-hit--settings {
+  top: var(--m3-title-settings-top, 70.8%);
+  height: var(--m3-title-settings-height, 8.8%);
+}
+.m3-title-hits--save .m3-title-hit--back {
+  top: var(--m3-title-back-top, 81.9%);
+  height: var(--m3-title-back-height, 8.8%);
+}
+.m3-title-hit:focus-visible {
+  outline: 2px solid var(--m3-green);
+  outline-offset: 2px;
+}
+
+// 设置弹窗（与商店/大地图保持同一套像素切角战术面板）
+.m3-overlay.m3-settings-modal {
+  z-index: 14;
+}
+.m3-overlay__panel.m3-settings-panel {
+  width: min(440px, 94vw);
+  gap: 14px;
+  padding: 18px 22px;
+  text-align: left;
+}
+.m3-settings-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+}
+.m3-settings-head h2 {
+  font-size: clamp(18px, 2.8vw, 24px);
+  margin-top: 2px;
+}
+.m3-settings-close {
+  min-height: 34px;
+  padding: 6px 18px;
+  font-size: 13px;
+}
+.m3-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.m3-setting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--m3-line);
+  border-left: 3px solid var(--m3-cyan);
+  background: #0b1016cc;
+}
+.m3-setting-row--inline {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.m3-setting-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--m3-white);
+}
+.m3-setting-label strong {
+  color: var(--m3-yellow);
+  font-size: 13px;
+}
+.m3-setting-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--m3-yellow);
+  cursor: pointer;
+}
+.m3-setting-toggle {
+  min-height: 30px;
+  padding: 4px 14px;
+  border: 1px solid var(--m3-line);
+  background: #14202c;
+  color: var(--m3-white);
+  font: 700 12px/1 Bender, SourceHan, sans-serif;
+  cursor: pointer;
+}
+.m3-setting-toggle--on {
+  border-color: var(--m3-rose);
+  background: #33111c;
+  color: #fecdd3;
+}
+.m3-setting-seg {
+  display: flex;
+  gap: 4px;
+}
+.m3-setting-seg__btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--m3-line);
+  background: #14202c;
+  color: var(--m3-dim);
+  font: 700 11px/1 Bender, SourceHan, sans-serif;
+  cursor: pointer;
+}
+.m3-setting-seg__btn--on {
+  border-color: var(--m3-yellow);
+  background: var(--m3-yellow);
+  color: #0b1016;
+}

@@ -31,7 +31,7 @@ export default function IndexPage() {
           </Link>
           <Link className="terminal-module terminal-module--m3" to="/m3" onClick={handleEnterM3}>
             <span className="terminal-module__number">01</span>
-            <span className="terminal-module__copy"><small>RHODES DECK // METROIDVANIA</small><strong>代管责任 · M3</strong><span>半像素横版潜行 · 罗德岛甲板与极境/棘刺联动</span></span>
+            <span className="terminal-module__copy"><small>RHODES DECK // RESCUE</small><strong>拯救大兵博士</strong><span>紧急求救信号 · 待响应</span></span>
             <span className="terminal-module__state">ACTIVE <b aria-hidden="true">↗</b></span>
           </Link>
           <div className="terminal-module terminal-module--offline" aria-disabled="true">

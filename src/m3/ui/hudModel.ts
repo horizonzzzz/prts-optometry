@@ -13,7 +13,7 @@ export function hudLayout(width: number, height: number, left: number, right: nu
   const x = Math.max(8, Math.ceil(left / sx));
   const y = Math.max(8, Math.ceil(top / sy));
   const edge = RULES.width - Math.max(8, Math.ceil(right / sx));
-  const start = x + 6 * TOOL_SIZE + 5 * TOOL_GAP + 6;
+  const start = x + 5 * TOOL_SIZE + 4 * TOOL_GAP + 6;
   const end = edge - 218 - 6;
   const battleWidth = Math.min(252, end - start);
   const battleX = Math.max(start, Math.min(258, end - battleWidth));

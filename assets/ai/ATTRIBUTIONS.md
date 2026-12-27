@@ -52,3 +52,6 @@
 | `assets/m3/shop-armor-plate.png` | PRTS Wiki `收藏品_69.png`（防割断纤维背心） | 鹰角网络官方集成战略收藏品素材（48×48 64色半像素化，预留「罗德岛防弹甲板」，非商用二创） | 2026-12-26 |
 | `assets/m3/enemies-sheet.png` | PRTS Wiki `头像_敌人_源石虫.png` / `源石虫·β.png` / `高能源石虫.png` / `高能源石虫·α.png` / `立绘_可露希尔_1.png`（原版机械蝙蝠无人机） | 鹰角网络官方游戏素材（GrabCut 抠图 + 半像素量化 + 1px 描边，48×32×16 帧，非商用二创） | 2026-12-26 |
 | `assets/m3/mimics-sheet.png` | PRTS Wiki `道具_带框_罗德岛补给箱.png` + `道具_至纯源石.png` / `道具_应急理智顶液.png` / `Char_376_therex_echoesofterra.png`（THRM-EX Q 版） + Blender 5.3.1 (3D 工业机械蜘蛛足与机械小跑靴) | 鹰角网络官方游戏素材（去框半像素化 + 补给箱掀盖箱缝红眼/Blender 3D 机械节肢/理智液机械小跑靴/THRM-EX 推进尾焰，48×48×12 帧，非商用二创） | 2026-12-26 |
+| `assets/m3/title-doctor.png` | PRTS Wiki `Avg_avg_npc_048.png` | 鹰角网络官方游戏立绘（半像素降采样 + 量化 + 1px `#0D131A` 描边，65×228，标题画面用，非商用二创） | 2026-12-27 |
+| `assets/m3/title-elysium.png` | PRTS Wiki `Avg_char_401_elysm_1.png` | 鹰角网络官方游戏立绘（半像素降采样 + 量化 + 1px `#0D131A` 描边，162×236，标题画面用，非商用二创） | 2026-12-27 |
+| `assets/m3/title-m3-cat.png` | 《123罗德岛！？》「凯尔希·思衡托」官方四格漫画黑猫 Mon3tr | 鹰角网络官方四格漫画抠图半像素化（66×76，标题画面底边探头用，非商用二创） | 2026-12-27 |

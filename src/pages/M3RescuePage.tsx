@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
+import { hasCheckpointSave, loadM3Save } from '../m3/core/save';
+import { loadM3Settings, saveM3Settings, type M3Settings } from '../m3/core/settings';
 import type { ShopItemId, ShopPurchaseResult } from '../m3/core/shop';
 import { hudLabels, BOSS_PHASES } from '../m3/ui/hudModel';
 import { ABILITY_UNLOCKS } from '../m3/core/story';
 import { M3Minimap } from '../m3/ui/M3Minimap';
+import { M3SettingsModal } from '../m3/ui/M3SettingsModal';
 import { M3ShopModal } from '../m3/ui/M3ShopModal';
 import { M3TouchJoystick } from '../m3/ui/M3TouchJoystick';
 import {
@@ -38,6 +41,7 @@ function isDesktopFinePointer(): boolean {
 
 export default function M3RescuePage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const gymMode = new URLSearchParams(location.search).get('gym') === '1';
   const host = useRef<HTMLDivElement>(null);
   const playArea = useRef<HTMLElement>(null);
@@ -47,6 +51,14 @@ export default function M3RescuePage() {
   const lastScareAt = useRef<number | undefined>(undefined);
   const lastBossRewardAt = useRef<number | undefined>(undefined);
   const lastQuickRespawnAt = useRef<number | undefined>(undefined);
+  const [settings, setSettings] = useState<M3Settings>(() => loadM3Settings());
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [onTitle, setOnTitle] = useState(!gymMode);
+  const onTitleRef = useRef(onTitle);
+  onTitleRef.current = onTitle;
+  const [hasSave, setHasSave] = useState(() => !gymMode && hasCheckpointSave(loadM3Save()));
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<M3SceneSnapshot | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
@@ -55,16 +67,21 @@ export default function M3RescuePage() {
   const [bossRewardOpen, setBossRewardOpen] = useState(false);
   const [scareActive, setScareActive] = useState(false);
   const [quickRecallActive, setQuickRecallActive] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [showTouchControls, setShowTouchControls] = useState(() => !isDesktopFinePointer());
+  const [autoShowTouch, setAutoShowTouch] = useState(() => !isDesktopFinePointer());
+  const showTouchControls = settings.touchControls === 'always'
+    ? true
+    : settings.touchControls === 'hidden'
+      ? false
+      : autoShowTouch;
+  const muted = settings.muted;
   const run = snapshot?.run;
-  const modalOpen = mapExpanded || shopOpen || bossRewardOpen;
-  const activeStory = run?.status === 'playing' && !modalOpen ? snapshot?.activeStory : undefined;
+  const modalOpen = mapExpanded || shopOpen || bossRewardOpen || settingsOpen;
+  const activeStory = !onTitle && run?.status === 'playing' && !modalOpen ? snapshot?.activeStory : undefined;
   const dashReady = Boolean(snapshot?.dashReady);
   const gymWindEnabled = Boolean(snapshot?.gymWindEnabled);
   const nearClosure = Boolean(snapshot?.nearClosure);
   const nearVine = Boolean(snapshot?.nearVine);
-  const active = ready && run?.status === 'playing' && !modalOpen;
+  const active = ready && !onTitle && run?.status === 'playing' && !modalOpen;
   const [displayNotice, setDisplayNotice] = useState('');
 
   async function toggleFullscreen() {
@@ -122,14 +139,82 @@ export default function M3RescuePage() {
     });
   }
 
+  function updateSettings(next: M3Settings) {
+    setSettings(next);
+    saveM3Settings(next);
+    scene.current?.setBgmVolume?.(next.bgmVolume);
+    scene.current?.setSfxVolume?.(next.sfxVolume);
+    scene.current?.setMuted?.(next.muted);
+    if (!next.muted) scene.current?.unlockAudio?.();
+  }
+
+  function continueGame() {
+    if (!scene.current?.continueGame?.()) {
+      setHasSave(false);
+      return;
+    }
+    setSettingsOpen(false);
+    setMapExpanded(false);
+    setShopOpen(false);
+    setBossRewardOpen(false);
+    setOnTitle(false);
+    input.current.clear();
+    scene.current?.setTitleModalOpen?.(false);
+    scene.current?.unlockAudio?.();
+    playArea.current?.focus({ preventScroll: true });
+  }
+
+  function startGame() {
+    setSettingsOpen(false);
+    setMapExpanded(false);
+    setShopOpen(false);
+    setBossRewardOpen(false);
+    setOnTitle(false);
+    input.current.clear();
+    scene.current?.setTitleModalOpen?.(false);
+    scene.current?.unlockAudio?.();
+    scene.current?.startGame?.();
+    playArea.current?.focus({ preventScroll: true });
+  }
+
+  function returnToTitle() {
+    if (gymMode) {
+      navigate('/index');
+      return;
+    }
+    setMapExpanded(false);
+    setShopOpen(false);
+    setBossRewardOpen(false);
+    setSettingsOpen(false);
+    setScareActive(false);
+    input.current.clear();
+    scene.current?.returnToTitle?.();
+    setOnTitle(true);
+    setHasSave(hasCheckpointSave(loadM3Save()));
+    playArea.current?.focus({ preventScroll: true });
+  }
+
+  function openSettings() {
+    setMapExpanded(false);
+    setShopOpen(false);
+    setSettingsOpen(true);
+    input.current.clear();
+    if (onTitleRef.current) scene.current?.setTitleModalOpen?.(true);
+    else scene.current?.setPaused?.(true, 'map');
+  }
+
+  function closeSettings() {
+    setSettingsOpen(false);
+    input.current.clear();
+    if (onTitleRef.current) scene.current?.setTitleModalOpen?.(false);
+    else scene.current?.setPaused?.(false);
+    playArea.current?.focus({ preventScroll: true });
+  }
+
   function toggleMute() {
-    setMuted((prev) => {
-      const next = !prev;
-      scene.current?.setMuted?.(next);
-      if (!next) scene.current?.unlockAudio?.();
-      playArea.current?.focus({ preventScroll: true });
-      return next;
-    });
+    const nextMuted = !settingsRef.current.muted;
+    updateSettings({ ...settingsRef.current, muted: nextMuted });
+    playArea.current?.focus({ preventScroll: true });
   }
 
   function closeBossReward() {
@@ -149,19 +234,41 @@ export default function M3RescuePage() {
     let mounted: M3Scene | undefined;
     const controls = input.current;
     setReady(false);
+    setOnTitle(!gymMode);
+    setHasSave(!gymMode && hasCheckpointSave(loadM3Save()));
+    setSettingsOpen(false);
     setSnapshot(null);
-    setMuted(false);
     setError(false);
     setMapExpanded(false);
     setShopOpen(false);
     setBossRewardOpen(false);
+    const sceneOptions = gymMode
+      ? { gymMode: true, initialSettings: settingsRef.current }
+      : {
+        showTitle: true,
+        initialSettings: settingsRef.current,
+        onHasSaveChange: (nextHasSave: boolean) => {
+          if (!cancelled) setHasSave(nextHasSave);
+        },
+        onTitleAction: (action: 'continue' | 'start' | 'settings' | 'back') => {
+          if (action === 'continue') {
+            continueGame();
+          } else if (action === 'start') {
+            startGame();
+          } else if (action === 'settings') {
+            openSettings();
+          } else if (action === 'back') {
+            navigate('/index');
+          }
+        },
+      };
     void createM3Scene(
       host.current!,
       controls,
       (next) => {
         if (!cancelled) setSnapshot(next);
       },
-      gymMode ? { gymMode: true } : undefined,
+      sceneOptions,
     ).then((next) => {
       if (cancelled) { next.destroy(); return; }
       mounted = next;
@@ -177,7 +284,7 @@ export default function M3RescuePage() {
     const orientation = window.matchMedia('(orientation: portrait)');
     const desktopPointer = window.matchMedia('(hover: hover) and (pointer: fine)');
     const handlePointerMedia = (event: MediaQueryListEvent) => {
-      setShowTouchControls(!event.matches);
+      setAutoShowTouch(!event.matches);
     };
     orientation.addEventListener('change', clear);
     desktopPointer.addEventListener('change', handlePointerMedia);
@@ -292,14 +399,32 @@ export default function M3RescuePage() {
   return (
     <main className="m3-page">
       <div className="m3-shell">
-        <section ref={playArea} className="m3-play" tabIndex={0} aria-label="横版跳跃营救行动" aria-describedby="m3-instructions"
+        <section ref={playArea} className="m3-play" tabIndex={0} aria-label="拯救大兵博士" aria-describedby="m3-instructions"
           onPointerDown={(event) => {
-            if (event.pointerType === 'touch') setShowTouchControls(true);
-            scene.current?.unlockAudio?.();
+            if (event.pointerType === 'touch') setAutoShowTouch(true);
+            if (!onTitle) scene.current?.unlockAudio?.();
           }}
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) input.current.clear(); }}
           onKeyDown={(event) => {
+            if (onTitle) {
+              if (settingsOpen && event.code === 'Escape') {
+                event.preventDefault();
+                if (!event.repeat) closeSettings();
+                return;
+              }
+              if (!settingsOpen && ready && (event.code === 'Enter' || event.code === 'Space') && event.target === event.currentTarget) {
+                event.preventDefault();
+                if (!event.repeat) startGame();
+                return;
+              }
+              return;
+            }
             scene.current?.unlockAudio?.();
+            if (settingsOpen && event.code === 'Escape') {
+              event.preventDefault();
+              if (!event.repeat) closeSettings();
+              return;
+            }
             if (ready && run?.status === 'playing') {
               if (bossRewardOpen && (event.code === 'Escape' || event.code === 'Enter' || event.code === 'Space')) {
                 event.preventDefault();
@@ -329,8 +454,35 @@ export default function M3RescuePage() {
           }}>
           <div className={`m3-viewport ${ready ? 'm3-viewport--ready' : ''} ${run?.zoneIndex === 2 ? 'm3-viewport--sunlit' : ''} ${run?.currentRoomId === 'prts_core' ? 'm3-viewport--core' : ''}`}>
             <div ref={host} className="m3-canvas" aria-hidden="true" />
+            {ready && onTitle && !error && (
+              <nav className={`m3-title-hits ${hasSave ? 'm3-title-hits--save' : ''}`} aria-label="开始菜单">
+                {hasSave && (
+                  <button type="button" className="m3-title-hit m3-title-hit--continue" onClick={continueGame}>
+                    继续游戏
+                  </button>
+                )}
+                <button type="button" className="m3-title-hit m3-title-hit--start" onClick={startGame}>
+                  开始游戏
+                </button>
+                <button type="button" className="m3-title-hit m3-title-hit--settings" onClick={openSettings}>
+                  设置
+                </button>
+                <Link to="/index" className="m3-title-hit m3-title-hit--back">
+                  返回
+                </Link>
+              </nav>
+            )}
+            {!onTitle && (
             <nav className="m3-tools" aria-label="游戏选项">
-              <Link to="/index" className="m3-tool" title="返回游戏菜单" aria-label="返回游戏菜单">‹</Link>
+              <button
+                type="button"
+                className="m3-tool"
+                title={gymMode ? '返回游戏菜单' : '返回标题画面'}
+                aria-label={gymMode ? '返回游戏菜单' : '返回标题画面'}
+                onClick={returnToTitle}
+              >
+                ‹
+              </button>
               <button type="button" className="m3-tool" title="切换全屏" onClick={toggleFullscreen} aria-label="切换全屏">⛶</button>
               {!gymMode && (
                 <button type="button" className="m3-tool m3-tool--map" title="战术地图 (M)" onClick={toggleMap} aria-label="切换战术地图">M</button>
@@ -345,16 +497,9 @@ export default function M3RescuePage() {
               >
                 {muted ? '✕' : '♪'}
               </button>
-              <Link
-                to={gymMode ? '/m3' : '/m3?gym=1'}
-                className={`m3-tool m3-tool--gym ${gymMode ? 'm3-tool--gym-on' : ''}`}
-                aria-label={gymMode ? '返回正式主线' : '进入实验大仓库'}
-                title={gymMode ? '返回正式主线' : '进入实验大仓库'}
-              >
-                {gymMode ? '主' : 'G'}
-              </Link>
-              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动 · 空格 / Z / ↑ 跳跃<br />S / ↓ 蹲下与下劈方向 · J / C 猫爪挥击（空中 ↓+攻击 下劈弹跳）<br />W / S / ↓ 攀爬藤蔓与缆网 · Shift / K / X 工程冲刺<br />E / F 与可露希尔交易 · M / Tab 战术地图 · 右侧 G 键进出实验大仓库</p></details>
+              <details className="m3-help"><summary aria-label="操作说明">?</summary><p>← → / A D 移动 · 空格 / Z / ↑ 跳跃<br />S / ↓ 蹲下与下劈方向 · J / C 猫爪挥击（空中 ↓+攻击 下劈弹跳）<br />W / S / ↓ 攀爬藤蔓与缆网 · Shift / K / X 工程冲刺<br />E / F 与可露希尔交易 · M / Tab 战术地图</p></details>
             </nav>
+            )}
             {gymMode && ready && (
               <div className="m3-gym-bar" role="region" aria-label="实验大仓库快捷条">
                 <div className="m3-gym-bar__row">
@@ -399,7 +544,7 @@ export default function M3RescuePage() {
                 </div>
               </div>
             )}
-            {!gymMode && ready && run?.status === 'playing' && (
+            {!gymMode && !onTitle && ready && run?.status === 'playing' && (
               <M3Minimap
                 run={run}
                 playerNorm={snapshot?.playerNorm}
@@ -452,7 +597,7 @@ export default function M3RescuePage() {
                 <span>进入可露希尔商店 [E]</span>
               </button>
             )}
-            {showTouchControls && (
+            {!onTitle && showTouchControls && (
               <>
                 <M3TouchJoystick
                   active={active}
@@ -490,6 +635,9 @@ export default function M3RescuePage() {
                   <strong>「找到你了。」</strong>
                 </div>
               </div>
+            )}
+            {settingsOpen && (
+              <M3SettingsModal settings={settings} onChange={updateSettings} onClose={closeSettings} />
             )}
             {shopOpen && run && run.status === 'playing' && (
               <M3ShopModal run={run} onBuy={handleBuyItem} onClose={toggleShop} />
