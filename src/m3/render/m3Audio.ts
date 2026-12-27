@@ -5,6 +5,8 @@ import bgmGreenhouseUrl from '../../../assets/audio/m3/m3-bgm-greenhouse.mp3';
 import bgmRhodesUrl from '../../../assets/audio/m3/m3-bgm-rhodes.mp3';
 import bgmShopUrl from '../../../assets/audio/m3/m3-bgm-shop.mp3';
 import bgmSunlitUrl from '../../../assets/audio/m3/m3-bgm-sunlit.mp3';
+import sfxSkill3AtkUrl from '../../../assets/audio/m3/m3-sfx-skill3-atk.mp3';
+import sfxSkill3HitUrl from '../../../assets/audio/m3/m3-sfx-skill3-hit.mp3';
 import {
   computeCrossfadeGains,
   getRoomBgmTrack,
@@ -79,6 +81,7 @@ export type M3AudioController = Readonly<{
 }>;
 
 type PlayableTrackId = Exclude<M3BgmTrackId, 'silence'>;
+type SampledSfxId = 'skill3Atk' | 'skill3Hit';
 
 const TRACK_URLS: Readonly<Record<PlayableTrackId, string>> = {
   rhodes: bgmRhodesUrl,
@@ -88,6 +91,11 @@ const TRACK_URLS: Readonly<Record<PlayableTrackId, string>> = {
   command: bgmCommandUrl,
   sunlit: bgmSunlitUrl,
   boss_luanxu: bgmLuanxuUrl,
+};
+
+const SAMPLED_SFX_URLS: Readonly<Record<SampledSfxId, string>> = {
+  skill3Atk: sfxSkill3AtkUrl,
+  skill3Hit: sfxSkill3HitUrl,
 };
 
 type FadeSlot = {
@@ -123,6 +131,9 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
   let lastTickAt = 0;
 
   const slots = new Map<PlayableTrackId, FadeSlot>();
+  const sampledBuffers = new Map<SampledSfxId, AudioBuffer>();
+  const sampledLoading = new Set<SampledSfxId>();
+  const activeSampleVoices = new Map<SampledSfxId, AudioBufferSourceNode[]>();
 
   function ensureContext(): AudioContext | null {
     if (disposed || typeof window === 'undefined') return null;
@@ -150,6 +161,63 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
     for (let i = 0; i < len; i += 1) data[i] = Math.random() * 2 - 1;
     noiseBuffer = buffer;
     return buffer;
+  }
+
+  function preloadSampledSfx(audioCtx: AudioContext, id: SampledSfxId) {
+    if (disposed || sampledBuffers.has(id) || sampledLoading.has(id)) return;
+    if (typeof fetch !== 'function') return;
+    sampledLoading.add(id);
+    void fetch(SAMPLED_SFX_URLS[id])
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((buf) => audioCtx.decodeAudioData(buf))
+      .then((decoded) => {
+        if (!disposed) sampledBuffers.set(id, decoded);
+      })
+      .catch(() => {
+        // 加载或解码失败时保持静默，由合成音效无缝降级
+      })
+      .finally(() => {
+        sampledLoading.delete(id);
+      });
+  }
+
+  function playSampledSfx(
+    audioCtx: AudioContext,
+    id: SampledSfxId,
+    opts: { gain: number; minPitch: number; maxPitch: number; maxVoices: number },
+  ): boolean {
+    const buffer = sampledBuffers.get(id);
+    if (!buffer) {
+      preloadSampledSfx(audioCtx, id);
+      return false;
+    }
+    const voices = activeSampleVoices.get(id) ?? [];
+    while (voices.length >= opts.maxVoices) {
+      const oldest = voices.shift();
+      try {
+        oldest?.stop();
+      } catch {
+        // 忽略已停止的音源节点
+      }
+    }
+    const src = audioCtx.createBufferSource();
+    src.buffer = buffer;
+    const pitchSpan = Math.max(0, opts.maxPitch - opts.minPitch);
+    src.playbackRate.value = opts.minPitch + Math.random() * pitchSpan;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(Math.max(0.0001, opts.gain * sfxVolume), audioCtx.currentTime);
+    src.connect(g);
+    g.connect(audioCtx.destination);
+    voices.push(src);
+    activeSampleVoices.set(id, voices);
+    src.onended = () => {
+      const list = activeSampleVoices.get(id);
+      if (!list) return;
+      const idx = list.indexOf(src);
+      if (idx >= 0) list.splice(idx, 1);
+    };
+    src.start();
+    return true;
   }
 
   function getOrCreateSlot(id: PlayableTrackId): FadeSlot | null {
@@ -450,16 +518,20 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
           playPriestessSting(reducedMotion, audioCtx);
           break;
         case 'slash':
-          playNoise(audioCtx, { duration: 0.065, gain: 0.06, filterType: 'highpass', freq0: 1900, freq1: 900 });
-          playTone(audioCtx, { type: 'triangle', f0: 520, f1: 240, duration: 0.06, gain: 0.05 });
+          if (!playSampledSfx(audioCtx, 'skill3Atk', { gain: 0.42, minPitch: 0.92, maxPitch: 1.08, maxVoices: 2 })) {
+            playNoise(audioCtx, { duration: 0.065, gain: 0.06, filterType: 'highpass', freq0: 1900, freq1: 900 });
+            playTone(audioCtx, { type: 'triangle', f0: 520, f1: 240, duration: 0.06, gain: 0.05 });
+          }
           break;
         case 'pogoBounce':
           playTone(audioCtx, { type: 'triangle', f0: 360, f1: 880, duration: 0.11, gain: 0.09 });
           playNoise(audioCtx, { duration: 0.04, gain: 0.05, filterType: 'bandpass', freq0: 2400 });
           break;
         case 'enemyHit':
-          playTone(audioCtx, { type: 'square', f0: 280, f1: 120, duration: 0.08, gain: 0.075 });
-          playNoise(audioCtx, { duration: 0.05, gain: 0.055, filterType: 'bandpass', freq0: 1400 });
+          if (!playSampledSfx(audioCtx, 'skill3Hit', { gain: 0.32, minPitch: 0.95, maxPitch: 1.05, maxVoices: 2 })) {
+            playTone(audioCtx, { type: 'square', f0: 280, f1: 120, duration: 0.08, gain: 0.075 });
+            playNoise(audioCtx, { duration: 0.05, gain: 0.055, filterType: 'bandpass', freq0: 1400 });
+          }
           break;
         case 'enemyDefeat':
           playTone(audioCtx, { type: 'triangle', f0: 420, f1: 760, duration: 0.09, gain: 0.08 });
@@ -549,7 +621,11 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
   return {
     unlock() {
       if (disposed) return;
-      ensureContext();
+      const audioCtx = ensureContext();
+      if (audioCtx) {
+        preloadSampledSfx(audioCtx, 'skill3Atk');
+        preloadSampledSfx(audioCtx, 'skill3Hit');
+      }
       if (!unlocked) {
         unlocked = true;
         if (!muted && desiredTrack !== 'silence') {
@@ -637,6 +713,14 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
         slot.audio.currentTime = 0;
       }
       slots.clear();
+      for (const voices of activeSampleVoices.values()) {
+        for (const src of voices) {
+          try { src.stop(); } catch { /* ignore */ }
+        }
+      }
+      activeSampleVoices.clear();
+      sampledBuffers.clear();
+      sampledLoading.clear();
       if (ctx) {
         void ctx.close().catch(() => {});
         ctx = null;

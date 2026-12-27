@@ -574,6 +574,11 @@ export function createM3Scene(
       private springCooldowns: number[] = [];
       private movement = createMovement();
       private combat: CombatState = createCombatState();
+      // 独立于伤害判定帧的视觉表现时长（60Hz），保证四爪前刺的 6 帧动作与特效完整清晰可读
+      private slashVisualFrames = 0;
+      private slashVisualTotalFrames = 21;
+      private slashVisualDir: 'left' | 'right' | 'down' = 'right';
+      private slashAttackSeq = 0;
       private enemies: PatrolEnemy[] = [];
       private drones: ClosureDrone[] = [];
       private mimics: MimicCreature[] = [];
@@ -725,6 +730,7 @@ export function createM3Scene(
 
           this.movement = createMovement();
           this.combat = createCombatState();
+          this.slashVisualFrames = 0;
           this.chaseState = chaseMode ? createChaseState(spawnX) : null;
           const roomEnemies = chaseMode ? [] : gymMode ? GYM_WAREHOUSE.enemies : (this.room.enemies ?? []);
           const roomDrones = chaseMode ? [] : gymMode ? GYM_WAREHOUSE.drones : (this.room.drones ?? []);
@@ -819,7 +825,7 @@ export function createM3Scene(
               .setDepth(18);
             this.enemySprites.set(enemy.id, spr);
             if (enemy.kind === 'bomb_slug') {
-              const blast = this.add.image(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, COMBAT_VFX_SHEET_KEY, 8)
+              const blast = this.add.image(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, COMBAT_VFX_SHEET_KEY, 12)
                 .setOrigin(0.5, 0.5)
                 .setDepth(20)
                 .setVisible(false);
@@ -1267,6 +1273,7 @@ export function createM3Scene(
         this.body.setAllowGravity(true);
         this.movement = createMovement();
         this.combat = createCombatState();
+        this.slashVisualFrames = 0;
         this.invulnTimerMs = 200;
         this.knockbackTimerMs = 0;
         this.cameras.main.centerOn(zone.x + RULES.bodyWidth / 2, zone.y + RULES.bodyHeight / 2);
@@ -1535,7 +1542,7 @@ export function createM3Scene(
           const blastSpr = this.blastSprites.get(enemy.id);
           if (enemy.blastFrames > 0) {
             const progress = 1 - enemy.blastFrames / COMBAT_RULES.bombBlastFrames;
-            const blastFrame = 8 + Math.min(3, Math.floor(progress * 4));
+            const blastFrame = 12 + Math.min(3, Math.floor(progress * 4));
             if (blastSpr) {
               const sc = 1.15 + progress * 0.95;
               blastSpr
@@ -1659,10 +1666,10 @@ export function createM3Scene(
           }
         }
 
-        // 无人机能量弹 / 被猫爪拍回的弹反光球（复用半像素特效精灵池）
+        // 无人机能量弹 / 被猫爪拍回的弹反光球（复用半像素特效精灵池，6 列精灵表 Row 3 = 18..21）
         while (this.orbSpritePool.length < this.orbs.length) {
           this.orbSpritePool.push(
-            this.add.image(0, 0, COMBAT_VFX_SHEET_KEY, 12).setOrigin(0.5, 0.5).setDepth(19).setVisible(false),
+            this.add.image(0, 0, COMBAT_VFX_SHEET_KEY, 18).setOrigin(0.5, 0.5).setDepth(19).setVisible(false),
           );
         }
         const orbTick = Math.floor(elapsedMs / 80) % 2;
@@ -1673,7 +1680,7 @@ export function createM3Scene(
             sp.setVisible(false);
             continue;
           }
-          const frame = orb.owner === 'player' ? 14 + orbTick : 12 + orbTick;
+          const frame = orb.owner === 'player' ? 20 + orbTick : 18 + orbTick;
           sp.setPosition(Math.round(orb.x), Math.round(orb.y)).setFrame(frame).setScale(0.75).setVisible(true);
         }
 
@@ -1781,39 +1788,45 @@ export function createM3Scene(
           }
         }
 
-        // M3 正式半像素猫爪挥击 / 空中下劈特效精灵（随「晶簇延伸刃」同步缩放视觉大小）
+        // M3 三技能背后四爪向中心聚点前刺 / 空中下刺特效（与 getSlashHitbox 1:1 严格对齐，避免“视觉够到却打不到”）
         this.drawPrtsBossVisuals();
-        const playerRect = { x: this.body.x, y: this.body.y, width: this.body.width, height: this.body.height };
-        const rangeMult = run.hasClawReach ? COMBAT_RULES.extendedRangeMultiplier : 1;
-        const box = getSlashHitbox(playerRect, this.combat, rangeMult);
-        if (!box || !this.slashSprite) {
+        if (this.slashVisualFrames <= 0 || !this.slashSprite) {
           this.slashSprite?.setVisible(false);
           return;
         }
-        const activeTotal = run.hasClawHaste
-          ? Math.min(COMBAT_RULES.slashActiveFrames, COMBAT_RULES.fastSlashCooldownFrames)
-          : COMBAT_RULES.slashActiveFrames;
-        const elapsedSlash = Math.max(0, activeTotal - this.combat.activeFrames);
-        const stepIdx = Math.min(3, Math.floor((elapsedSlash / activeTotal) * 4));
-        const cx = Math.round(box.x + box.width / 2);
-        const cy = Math.round(box.y + box.height / 2);
-        const visualScale = 0.85 * rangeMult;
-        if (run.hasClawAmp) this.slashSprite.setTint(0xfef08a);
-        else this.slashSprite.clearTint();
-        if (this.combat.dir === 'down') {
+        const playerRect = { x: this.body.x, y: this.body.y, width: this.body.width, height: this.body.height };
+        const rangeMult = run.hasClawReach ? COMBAT_RULES.extendedRangeMultiplier : 1;
+        // 复用 getSlashHitbox 计算真实判定中心：特效主体严格绘制在 30×20 / 26×26 范围内，scale = rangeMult 精确 1:1 贴合
+        const visualBox = getSlashHitbox(
+          playerRect,
+          { activeFrames: 1, cooldownFrames: 1, dir: this.slashVisualDir, hitIds: [] },
+          rangeMult,
+        );
+        if (!visualBox) {
+          this.slashSprite.setVisible(false);
+          return;
+        }
+        const totalVis = Math.max(1, this.slashVisualTotalFrames);
+        const elapsedVis = Math.max(0, totalVis - this.slashVisualFrames);
+        const stepIdx = Math.min(5, Math.floor((elapsedVis / totalVis) * 6));
+        const cx = Math.round(visualBox.x + visualBox.width / 2);
+        const cy = Math.round(visualBox.y + visualBox.height / 2);
+        // 6 列精灵表：基础聚点前刺 Row 0(0..5) / 下刺 Row 1(6..11)；熔毁强化前刺 Row 4(24..29) / 下刺 Row 5(30..35)
+        const rowBase = run.hasClawAmp ? 24 : 0;
+        this.slashSprite.clearTint();
+        if (this.slashVisualDir === 'down') {
           this.slashSprite
-            .setPosition(cx, cy + Math.round(2 * rangeMult))
-            .setFrame(4 + stepIdx)
+            .setPosition(cx, cy)
+            .setFrame(rowBase + 6 + stepIdx)
             .setFlipX(this.movement.facing === -1)
-            .setScale(visualScale)
+            .setScale(rangeMult)
             .setVisible(true);
         } else {
-          const offsetX = Math.round(4 * rangeMult);
           this.slashSprite
-            .setPosition(cx + (this.combat.dir === 'right' ? offsetX : -offsetX), cy)
-            .setFrame(stepIdx)
-            .setFlipX(this.combat.dir === 'left')
-            .setScale(visualScale)
+            .setPosition(cx, cy)
+            .setFrame(rowBase + stepIdx)
+            .setFlipX(this.slashVisualDir === 'left')
+            .setScale(rangeMult)
             .setVisible(true);
         }
       }
@@ -2443,8 +2456,25 @@ export function createM3Scene(
             : COMBAT_RULES.slashCooldownFrames,
         });
         this.combat = combatStep.state;
-        if (combatStep.justStarted) {
+        if (combatStep.justStarted && combatStep.dir) {
+          // 常规攻击保持 21 帧（约 350ms）完整呈现四爪展开→前扎→停顿→回撤；高频伺服略提速至 14 帧（约 233ms）
+          this.slashVisualTotalFrames = run.hasClawHaste ? 14 : 21;
+          this.slashVisualFrames = this.slashVisualTotalFrames;
+          this.slashVisualDir = combatStep.dir;
+          this.slashAttackSeq += 1;
           audio.playSfx('slash');
+          this.visuals.spawnSlashFx(
+            this.body.x + RULES.bodyWidth / 2,
+            this.body.y + RULES.bodyHeight,
+            combatStep.dir,
+            {
+              amp: run.hasClawAmp,
+              reach: run.hasClawReach,
+              haste: run.hasClawHaste,
+            },
+          );
+        } else if (this.slashVisualFrames > 0) {
+          this.slashVisualFrames -= 1;
         }
         const justAirJumped = !prevAirJumpUsed && this.movement.airJumpUsed;
         const justDashed = !prevDashing && decision.dashing;
@@ -2883,7 +2913,11 @@ export function createM3Scene(
           this.enemies = slashRes.enemies;
           if (slashRes.hitCount > 0) {
             audio.playSfx(slashRes.defeatedCount > 0 ? 'enemyDefeat' : 'enemyHit');
-            this.visuals.spawnHitFx(centerX + this.movement.facing * 16, centerY, true);
+            this.visuals.spawnSlashHitFx(centerX + this.movement.facing * 18, centerY, this.combat.dir, {
+              amp: run.hasClawAmp,
+              reach: run.hasClawReach,
+              defeated: slashRes.defeatedCount > 0,
+            });
           }
           if (slashRes.pogoTriggered) {
             didPogoThisStep = true;
@@ -2909,10 +2943,17 @@ export function createM3Scene(
           if (droneSlash.deflectedOrbCount > 0) {
             audio.playSfx('deflect');
             this.triggerNarrative('drone_deflect_prank');
-            this.visuals.spawnHitFx(centerX + this.movement.facing * 16, centerY, true);
+            this.visuals.spawnSlashHitFx(centerX + this.movement.facing * 18, centerY, this.combat.dir, {
+              amp: run.hasClawAmp,
+              deflect: true,
+            });
           } else if (droneSlash.hitDroneCount > 0) {
             audio.playSfx(droneSlash.defeatedDroneCount > 0 ? 'enemyDefeat' : 'enemyHit');
-            this.visuals.spawnHitFx(centerX + this.movement.facing * 16, centerY, true);
+            this.visuals.spawnSlashHitFx(centerX + this.movement.facing * 18, centerY, this.combat.dir, {
+              amp: run.hasClawAmp,
+              reach: run.hasClawReach,
+              defeated: droneSlash.defeatedDroneCount > 0,
+            });
           }
           if (droneSlash.pogoTriggered) {
             didPogoThisStep = true;
@@ -2943,7 +2984,11 @@ export function createM3Scene(
             } else {
               audio.playSfx(mimicSlash.defeatedCrateCount > 0 ? 'enemyDefeat' : 'enemyHit');
             }
-            this.visuals.spawnHitFx(centerX + this.movement.facing * 16, centerY, true);
+            this.visuals.spawnSlashHitFx(centerX + this.movement.facing * 18, centerY, this.combat.dir, {
+              amp: run.hasClawAmp,
+              reach: run.hasClawReach,
+              defeated: mimicSlash.defeatedCrateCount > 0 || mimicSlash.caughtSanityCount > 0,
+            });
           }
           if (mimicSlash.rewardLmd > 0) {
             run = addLmd(run, mimicSlash.rewardLmd);
@@ -2997,12 +3042,17 @@ export function createM3Scene(
           this.prtsBoss = bossSlash.boss;
           if (bossSlash.deflectedCount > 0) {
             audio.playSfx('deflect');
-            this.visuals.spawnHitFx(centerX + this.movement.facing * 18, centerY - 6, true);
+            this.visuals.spawnSlashHitFx(centerX + this.movement.facing * 20, centerY - 6, this.combat.dir, {
+              amp: run.hasClawAmp,
+              deflect: true,
+            });
           }
           if (bossSlash.hitBoss) {
             audio.playSfx('enemyHit');
-            this.visuals.spawnHitFx(this.prtsBoss.x, this.prtsBoss.y, false);
-            if (!reducedMotion) this.cameras.main.shake(70, 0.004);
+            this.visuals.spawnSlashHitFx(this.prtsBoss.x, this.prtsBoss.y + 8, this.combat.dir, {
+              amp: run.hasClawAmp,
+              reach: run.hasClawReach,
+            });
           }
           if (bossSlash.pogoTriggered) {
             didPogoThisStep = true;
@@ -3207,7 +3257,7 @@ export function createM3Scene(
           justAirJumped: justAirJumped || decision.dashing,
           completed: next.status === 'complete',
           dtMs: RULES.stepMs,
-          attackDir: this.combat.activeFrames > 0 ? this.combat.dir : null,
+          attackDir: this.slashVisualFrames > 0 ? this.slashVisualDir : null,
         });
 
         if (next.status !== run.status) {
@@ -3310,6 +3360,8 @@ export function createM3Scene(
           climbing: this.movement.climbing,
           shield: run.shield,
           timeMs: elapsedMs,
+          attackSeq: this.slashAttackSeq,
+          attackTimeScale: run.hasClawHaste ? 1.45 : 1,
         });
         this.drawCombatVisuals();
         this.visuals.updateCameraEffects(this.cameras.main, time, clampedDelta, this.isWindActive());

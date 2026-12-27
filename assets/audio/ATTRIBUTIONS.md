@@ -22,3 +22,13 @@ The files are resampled to 44.1 kHz, mono, 16-bit PCM WAV for predictable browse
 | `assets/audio/m3/m3-bgm-command.mp3` | `beta2_180603/m_sys_tech_loop.mp3`（战术科技/干员档案） | 舰桥指挥甲板、至高之术训练室 |
 | `assets/audio/m3/m3-bgm-sunlit.mp3` | `act12d0d0/m_sys_dontmaketrouble_loop.mp3`（晴空夏日轻松曲） | 露天阳光甲板、舰首晴空吊臂 |
 
+# M3 Combat SFX (Arknights Official Mon3tr Skill 3)
+
+以下 M3 攻击与命中音效提取自本地《明日方舟》游戏解包资源（`audio_data` 映射 `battle.ON_ABILITY_START / ON_ABILITY_HIT.char_4179_monstr.attack.4`），仅用于本非商用同人体验，公开发布前请复核鹰角网络官方二创条款：
+
+| 文件 | 原始音效资源 | 用途 |
+|---|---|---|
+| `assets/audio/m3/m3-sfx-skill3-atk.mp3` | `Audio/Sound_Beta_2/Player/p_atk/p_atk_kxdtctm_s`（`p_atk_4.68202a.ab`） | M3 每次三技能四爪前刺攻击起手音效 |
+| `assets/audio/m3/m3-sfx-skill3-hit.mp3` | `Audio/Sound_Beta_2/Player/p_imp/p_imp_kxdtctm_s`（`p_imp_0.5ce3d7.ab`） | M3 三技能攻击命中音效 |
+
+

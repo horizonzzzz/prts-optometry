@@ -224,6 +224,10 @@ Fan Kit / official resources are for this non-commercial fan experience. Before 
 Prefer local assets already vendored in-repo. Remote CDN fallbacks may exist in legacy DOM paths; the Pixi path loads local textures via `Assets.load`. AI-generated art for M3 goes to `assets/ai/` with an `ATTRIBUTIONS.md` record.
 Drafts stay in `assets/ai/_drafts/` and are ignored by Git. Visual constraints, review checklist, and prompt templates live in `docs/m3-art/style-bible.md`.
 
+### Blender source assets
+
+All reusable Blender modeling / rigging source files (`.blend`) must be saved under `assets/blender/` and committed to Git (never left only in `assets/ai/_drafts/`). Before modeling or adjusting a 3D-to-pixel character, enemy, or prop, check `assets/blender/` first to reuse existing rigs and materials, and record new/updated `.blend` files in `assets/ai/ATTRIBUTIONS.md`.
+
 ### Asset sourcing order
 
 Look for an existing suitable asset before generating one: check the official Fan Kit, assets already vendored in this repo, and permissively licensed sources on the web. Confirm the license and record the source. Only generate with AI when no suitable asset exists or the existing one cannot be adapted; this keeps cost and visual drift down.

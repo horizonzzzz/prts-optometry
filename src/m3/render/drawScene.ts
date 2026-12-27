@@ -75,6 +75,8 @@ export type PlayerRenderOptions = Readonly<{
   climbing?: boolean;
   shield?: number;
   timeMs?: number;
+  attackSeq?: number;
+  attackTimeScale?: number;
 }>;
 
 export type RoomVisualInitState = Readonly<{
@@ -88,6 +90,14 @@ export type RoomVisualInitState = Readonly<{
   collectedShield: ReadonlySet<number>;
   collectedOriginite: ReadonlySet<number>;
   collectedLmd: ReadonlySet<number>;
+}>;
+
+export type SlashFxOptions = Readonly<{
+  amp?: boolean;
+  reach?: boolean;
+  haste?: boolean;
+  defeated?: boolean;
+  deflect?: boolean;
 }>;
 
 export type SceneVisuals = {
@@ -111,6 +121,8 @@ export type SceneVisuals = {
   spawnDoubleJumpFx(x: number, y: number, facing: 1 | -1): void;
   spawnDashFx(x: number, y: number, facing: 1 | -1, destreza?: boolean): void;
   spawnHitFx(x: number, y: number, absorbedByShield: boolean): void;
+  spawnSlashFx(x: number, y: number, dir: 'left' | 'right' | 'down', opts?: SlashFxOptions): void;
+  spawnSlashHitFx(x: number, y: number, dir: 'left' | 'right' | 'down', opts?: SlashFxOptions): void;
   spawnAbilityUnlockFx(x: number, y: number, id: AbilityUnlockId): void;
   spawnElysiumRescueFx(): void;
   spawnThornsFx(): void;
@@ -326,8 +338,8 @@ function registerAnimations(scene: Phaser.Scene) {
     { key: 'land', row: 5, count: 3, frameRate: 16, repeat: 0 },
     { key: 'air_jump', row: 6, count: 4, frameRate: 16, repeat: 0 },
     { key: 'cheer', row: 7, count: 4, frameRate: 8, repeat: -1 },
-    { key: 'attack', row: 8, count: 4, frameRate: 24, repeat: 0 },
-    { key: 'pogo', row: 9, count: 4, frameRate: 24, repeat: 0 },
+    { key: 'attack', row: 8, count: 6, frameRate: 17, repeat: 0 },
+    { key: 'pogo', row: 9, count: 6, frameRate: 17, repeat: 0 },
   ];
 
   for (const def of catAnims) {
@@ -1141,14 +1153,48 @@ export function drawScene(
   vignette.fillGradientStyle(THEME.shadow, THEME.shadow, THEME.shadow, THEME.shadow, 0, 0, 0.44, 0.44).fillRect(0, viewH - 36, viewW, 36);
 
   type FxItem = {
-    obj: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite | Phaser.GameObjects.Arc;
+    obj: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite | Phaser.GameObjects.Arc | Phaser.GameObjects.Rectangle | Phaser.GameObjects.Ellipse;
     vx: number;
     vy: number;
     life: number;
     maxLife: number;
     grow?: number;
+    gravity?: number;
+    rotSpeed?: number;
+    startAlpha?: number;
+    baseScale?: number;
+    shrink?: boolean;
   };
   const fxList: FxItem[] = [];
+
+  function addCrystalShard(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    color: number,
+    size = 4,
+    maxLife = 260,
+    gravity = 180,
+  ) {
+    if (reducedMotion) return;
+    const shard = scene.add.rectangle(x, y, size * 1.4, size * 0.72, color, 1)
+      .setRotation(Math.atan2(vy, vx))
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(22);
+    fxList.push({
+      obj: shard,
+      vx,
+      vy,
+      life: 0,
+      maxLife,
+      gravity,
+      rotSpeed: (vx >= 0 ? 1 : -1) * (5 + (size % 3) * 2.5),
+      startAlpha: 0.96,
+      baseScale: 1,
+      shrink: true,
+    });
+  }
 
   function addSparkBurst(x: number, y: number, color: number, count: number, speed = 80) {
     if (reducedMotion) return;
@@ -1164,6 +1210,7 @@ export function drawScene(
   }
 
   let currentAnim: CatAnimKey = 'idle';
+  let lastAttackSeq = -1;
 
   function updatePlayer(x: number, y: number, anim: CatAnimKey, facing: 1 | -1, opts?: PlayerRenderOptions) {
     const px = Math.round(x + RULES.bodyWidth / 2);
@@ -1202,9 +1249,15 @@ export function drawScene(
       shieldRing.setVisible(false);
     }
 
-    if (anim !== currentAnim) {
+    const isAttackAnim = anim === 'attack' || anim === 'pogo';
+    playerSprite.anims.timeScale = isAttackAnim ? (opts?.attackTimeScale ?? 1) : 1;
+    const attackRestarted = isAttackAnim && opts?.attackSeq !== undefined && opts.attackSeq !== lastAttackSeq;
+    if (anim !== currentAnim || attackRestarted) {
       currentAnim = anim;
-      playerSprite.play(`m3-${anim}`, true);
+      if (isAttackAnim && opts?.attackSeq !== undefined) {
+        lastAttackSeq = opts.attackSeq;
+      }
+      playerSprite.play(`m3-${anim}`, !attackRestarted);
     }
   }
 
@@ -1307,10 +1360,17 @@ export function drawScene(
         fxList.splice(i, 1);
         continue;
       }
+      if (fx.gravity) fx.vy += fx.gravity * dt;
       fx.obj.x += fx.vx * dt;
       fx.obj.y += fx.vy * dt;
-      fx.obj.setAlpha(1 - ratio);
-      if (fx.grow) fx.obj.setScale(1 + ratio * fx.grow);
+      if (fx.rotSpeed && (fx.obj instanceof Phaser.GameObjects.Rectangle || fx.obj instanceof Phaser.GameObjects.Image || fx.obj instanceof Phaser.GameObjects.Sprite)) {
+        fx.obj.rotation += fx.rotSpeed * dt;
+      }
+      const startAlpha = fx.startAlpha ?? 1;
+      fx.obj.setAlpha(startAlpha * (1 - ratio));
+      const base = fx.baseScale ?? 1;
+      if (fx.grow) fx.obj.setScale(base * (1 + ratio * fx.grow));
+      else if (fx.shrink) fx.obj.setScale(base * Math.max(0.15, 1 - ratio * 0.72));
     }
   }
 
@@ -1412,6 +1472,172 @@ export function drawScene(
     const ring = scene.add.circle(x, y - 10, 10).setStrokeStyle(2.5, color, 1).setDepth(21);
     fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: 280, grow: 2.8 });
     addSparkBurst(x, y - 10, color, 12, 110);
+  }
+
+  /** Mon3tr 三技能风格四爪向中心聚点穿刺粒子：严格收敛于实际判定框焦点内，不再飘出判定区。 */
+  function spawnSlashFx(x: number, y: number, dir: 'left' | 'right' | 'down', opts?: SlashFxOptions) {
+    if (reducedMotion) return;
+    const amp = Boolean(opts?.amp);
+    const reach = Boolean(opts?.reach);
+    const haste = Boolean(opts?.haste);
+    const rangeScale = reach ? 1.45 : 1;
+    const baseAngle = dir === 'down' ? Math.PI * 0.5 : dir === 'left' ? Math.PI : 0;
+    const dirX = Math.cos(baseAngle);
+    const dirY = Math.sin(baseAngle);
+    const perpX = -dirY;
+    const perpY = dirX;
+    // 判定框起点（猫身前沿）与中心穿刺焦点（恰好落在 30px / 26px 判定前沿内）
+    const startX = x + dirX * (dir === 'down' ? 0 : 8);
+    const startY = dir === 'down' ? y - 2 : y - 13;
+    const focalDist = (dir === 'down' ? 23 : 28) * rangeScale;
+    const focalX = startX + dirX * focalDist;
+    const focalY = startY + dirY * focalDist;
+
+    const primaryColor = amp ? 0xffd802 : 0x8ef01a;
+    const secondaryColor = amp ? 0x8ef01a : THEME.cyanBright;
+    const coreColor = amp ? 0xfef08a : 0xecfeff;
+
+    // 4 道从外围向中心焦点斜向汇聚的穿刺能量针（复刻四爪向一点刺出）
+    const outerOffsets = [-11, -4.5, 4.5, 11];
+    for (let i = 0; i < 4; i += 1) {
+      const off = outerOffsets[i] * (reach ? 1.2 : 1);
+      const sx = startX + perpX * off;
+      const sy = startY + perpY * off;
+      const dx = focalX - sx;
+      const dy = focalY - sy;
+      const ang = Math.atan2(dy, dx);
+      const needleLen = (amp ? 11 : 8) * (reach ? 1.15 : 1);
+      const needleThick = amp ? 2.2 : 1.5;
+      const needle = scene.add.rectangle(sx + dx * 0.25, sy + dy * 0.25, needleLen, needleThick, i % 2 === 0 ? primaryColor : coreColor, 0.9)
+        .setRotation(ang)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(22);
+      // 约 180ms 内收束到焦点位置，绝不越过实际判定范围
+      const travelSec = 0.18;
+      fxList.push({
+        obj: needle,
+        vx: (dx * 0.72) / travelSec,
+        vy: (dy * 0.72) / travelSec,
+        life: 0,
+        maxLife: amp ? 210 : 185,
+        startAlpha: 0.9,
+        shrink: true,
+      });
+    }
+
+    // 焦点位置处绽放的小型碎晶微爆（留在判定框尖端附近，强化“刺中一点”手感）
+    const shardCount = (amp ? 5 : 3) + (reach ? 2 : 0);
+    for (let i = 0; i < shardCount; i += 1) {
+      const frac = shardCount === 1 ? 0 : i / (shardCount - 1) - 0.5;
+      const ang = baseAngle + frac * 0.9;
+      const speed = (amp ? 68 : 50) * (0.75 + (i % 3) * 0.18);
+      const col = i % 3 === 0 ? coreColor : i % 2 === 0 ? primaryColor : secondaryColor;
+      addCrystalShard(
+        focalX - dirX * 4,
+        focalY - dirY * 4,
+        Math.cos(ang) * speed,
+        Math.sin(ang) * speed,
+        col,
+        amp ? 3.4 : 2.6,
+        amp ? 210 : 175,
+        50,
+      );
+    }
+
+    if (reach) {
+      const wave = scene.add.circle(focalX - dirX * 3, focalY - dirY * 3, 5)
+        .setStrokeStyle(1.8, amp ? 0xffd802 : 0x8ef01a, 0.85)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(21);
+      fxList.push({
+        obj: wave,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 190,
+        grow: 1.4,
+        startAlpha: 0.85,
+      });
+    }
+
+    if (haste) {
+      const ghostFrame = dir === 'down' ? (amp ? 32 : 8) : (amp ? 26 : 2);
+      const trail = scene.add.image(
+        startX + dirX * (focalDist * 0.52),
+        startY + dirY * (focalDist * 0.52),
+        COMBAT_VFX_SHEET_KEY,
+        ghostFrame,
+      )
+        .setFlipX(dir === 'left')
+        .setScale(rangeScale)
+        .setTint(amp ? 0xffd802 : 0x8ef01a)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setAlpha(0.48)
+        .setDepth(20);
+      fxList.push({
+        obj: trail,
+        vx: dirX * 18,
+        vy: dirY * 18,
+        life: 0,
+        maxLife: 155,
+        startAlpha: 0.48,
+        baseScale: rangeScale,
+        shrink: true,
+      });
+    }
+  }
+
+  /** 猫爪斩击命中目标时的专属晶簇爆裂与真伤冲击波（区别于玩家受伤红闪）。 */
+  function spawnSlashHitFx(x: number, y: number, dir: 'left' | 'right' | 'down', opts?: SlashFxOptions) {
+    const amp = Boolean(opts?.amp);
+    const defeated = Boolean(opts?.defeated);
+    const deflect = Boolean(opts?.deflect);
+    const cy = y - 10;
+    const baseAngle = dir === 'down' ? Math.PI * 0.5 : dir === 'left' ? Math.PI : 0;
+
+    if (!reducedMotion && (amp || defeated || deflect)) {
+      scene.cameras.main.shake(defeated ? 110 : 75, defeated ? 0.0055 : amp ? 0.004 : 0.003);
+    }
+
+    const ringColor = deflect ? THEME.cyanBright : amp ? 0xffd802 : 0x8ef01a;
+    const ring = scene.add.circle(x, cy, defeated ? 11 : 8)
+      .setStrokeStyle(amp || defeated ? 2.8 : 2, ringColor, 1)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(22);
+    fxList.push({ obj: ring, vx: 0, vy: 0, life: 0, maxLife: defeated ? 260 : 190, grow: defeated ? 3.2 : 2.3 });
+
+    if (amp || deflect) {
+      const innerRing = scene.add.circle(x, cy, 5)
+        .setStrokeStyle(2, deflect ? 0xffffff : 0x8ef01a, 0.95)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(22);
+      fxList.push({ obj: innerRing, vx: 0, vy: 0, life: 0, maxLife: 170, grow: 2.9 });
+    }
+
+    if (!reducedMotion) {
+      const slashLen = defeated ? 28 : amp ? 24 : 16;
+      for (const tilt of [0.68, -0.68]) {
+        const cross = scene.add.rectangle(x, cy, slashLen, amp || defeated ? 3 : 2, amp ? 0xfef08a : 0xecfeff, 1)
+          .setRotation(tilt)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(23);
+        fxList.push({ obj: cross, vx: 0, vy: 0, life: 0, maxLife: 140, grow: 0.6, startAlpha: 1 });
+      }
+      const shardCount = defeated ? 12 : amp ? 9 : 6;
+      for (let i = 0; i < shardCount; i += 1) {
+        const spread = defeated ? Math.PI * 2 : 1.9;
+        const ang = defeated
+          ? (i / shardCount) * Math.PI * 2 + (i % 2) * 0.2
+          : baseAngle + (i / Math.max(1, shardCount - 1) - 0.5) * spread;
+        const speed = (defeated ? 155 : amp ? 140 : 112) * (0.65 + (i % 3) * 0.24);
+        const col = deflect
+          ? (i % 2 === 0 ? THEME.cyanBright : 0xffffff)
+          : amp
+            ? (i % 3 === 0 ? 0xfef08a : i % 2 === 0 ? 0xffd802 : 0x8ef01a)
+            : (i % 2 === 0 ? 0x8ef01a : THEME.cyanBright);
+        addCrystalShard(x, cy, Math.cos(ang) * speed, Math.sin(ang) * speed - 22, col, defeated ? 5 : 3.8, defeated ? 320 : 240, 210);
+      }
+    }
   }
 
   function spawnAbilityUnlockFx(x: number, y: number, id: AbilityUnlockId) {
@@ -1730,6 +1956,8 @@ export function drawScene(
     spawnDoubleJumpFx,
     spawnDashFx,
     spawnHitFx,
+    spawnSlashFx,
+    spawnSlashHitFx,
     spawnAbilityUnlockFx,
     spawnElysiumRescueFx,
     spawnThornsFx,
