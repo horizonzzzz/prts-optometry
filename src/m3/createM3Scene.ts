@@ -203,6 +203,7 @@ export type M3SceneOptions = Readonly<{
   initialSettings?: M3Settings;
   onTitleAction?: (action: TitleButtonId) => void;
   onHasSaveChange?: (hasSave: boolean) => void;
+  onLoadProgress?: (progress: number) => void;
 }>;
 
 export type M3Scene = {
@@ -349,6 +350,8 @@ export function createM3Scene(
     let quickRespawnAt: number | undefined;
     let lastAbilityUnlock: M3AbilityUnlockEvent | undefined;
     const audio = createM3Audio(reducedMotion);
+    // 并行预热两个短采样音效（共约 39kB），不阻塞等待大体积 BGM
+    audio.prefetchSfx();
     if (initialSettings) {
       audio.setBgmVolume(initialSettings.bgmVolume);
       audio.setSfxVolume(initialSettings.sfxVolume);
@@ -559,6 +562,52 @@ export function createM3Scene(
       };
     }
 
+    const queueGameplayAssets = (scene: Phaser.Scene) => {
+      if (!scene.textures.exists(CAT_SHEET_KEY)) {
+        scene.load.spritesheet(CAT_SHEET_KEY, catSheetUrl, { frameWidth: 48, frameHeight: 48 });
+      }
+      if (!scene.textures.exists(NPC_SHEET_KEY)) {
+        scene.load.spritesheet(NPC_SHEET_KEY, npcsSheetUrl, { frameWidth: 64, frameHeight: 64 });
+      }
+      if (!scene.textures.exists(NPC_EXTRA_SHEET_KEY)) {
+        scene.load.spritesheet(NPC_EXTRA_SHEET_KEY, npcsExtraSheetUrl, { frameWidth: 64, frameHeight: 64 });
+      }
+      if (!scene.textures.exists(ENEMY_SHEET_KEY)) {
+        scene.load.spritesheet(ENEMY_SHEET_KEY, enemiesSheetUrl, { frameWidth: 48, frameHeight: 32 });
+      }
+      if (!scene.textures.exists(MIMIC_SHEET_KEY)) {
+        scene.load.spritesheet(MIMIC_SHEET_KEY, mimicsSheetUrl, { frameWidth: 48, frameHeight: 48 });
+      }
+      if (!scene.textures.exists(COMBAT_VFX_SHEET_KEY)) {
+        scene.load.spritesheet(COMBAT_VFX_SHEET_KEY, combatVfxSheetUrl, { frameWidth: 64, frameHeight: 48 });
+      }
+      if (!scene.textures.exists(KALTSIT_CHASE_SHEET_KEY)) {
+        scene.load.spritesheet(KALTSIT_CHASE_SHEET_KEY, kaltsitChaseSheetUrl, { frameWidth: 80, frameHeight: 80 });
+      }
+      if (!scene.textures.exists(DOCTOR_CHASE_SHEET_KEY)) {
+        scene.load.spritesheet(DOCTOR_CHASE_SHEET_KEY, doctorChaseSheetUrl, { frameWidth: 80, frameHeight: 80 });
+      }
+      if (!scene.textures.exists(PRTS_BOSS_SHEET_KEY)) {
+        scene.load.spritesheet(PRTS_BOSS_SHEET_KEY, prtsBossSheetUrl, { frameWidth: 96, frameHeight: 96 });
+      }
+      if (!scene.textures.exists(BG_INFIRMARY_KEY)) scene.load.image(BG_INFIRMARY_KEY, bgInfirmaryUrl);
+      if (!scene.textures.exists(BG_INTERIOR_KEY)) scene.load.image(BG_INTERIOR_KEY, bgInteriorUrl);
+      if (!scene.textures.exists(BG_FAR_KEY)) scene.load.image(BG_FAR_KEY, bgFarUrl);
+      if (!scene.textures.exists(BG_MID_KEY)) scene.load.image(BG_MID_KEY, bgMidUrl);
+      if (!scene.textures.exists(BG_SUN_FAR_KEY)) scene.load.image(BG_SUN_FAR_KEY, bgSunFarUrl);
+      if (!scene.textures.exists(BG_GREENHOUSE_KEY)) scene.load.image(BG_GREENHOUSE_KEY, bgGreenhouseUrl);
+      if (!scene.textures.exists(BG_TRAINING_KEY)) scene.load.image(BG_TRAINING_KEY, bgTrainingUrl);
+      if (!scene.textures.exists(BG_WORKSHOP_KEY)) scene.load.image(BG_WORKSHOP_KEY, bgWorkshopUrl);
+      if (!scene.textures.exists(BG_CARGO_KEY)) scene.load.image(BG_CARGO_KEY, bgCargoUrl);
+      if (!scene.textures.exists(BG_PIPEWAY_KEY)) scene.load.image(BG_PIPEWAY_KEY, bgPipewayUrl);
+      if (!scene.textures.exists(BG_COMMAND_KEY)) scene.load.image(BG_COMMAND_KEY, bgCommandUrl);
+      if (!scene.textures.exists(BG_PRTS_CORE_KEY)) scene.load.image(BG_PRTS_CORE_KEY, bgPrtsCoreUrl);
+      if (!scene.textures.exists(ITEM_SANITY_KEY)) scene.load.image(ITEM_SANITY_KEY, itemSanityUrl);
+      if (!scene.textures.exists(ITEM_DEVICE_KEY)) scene.load.image(ITEM_DEVICE_KEY, itemDeviceUrl);
+      if (!scene.textures.exists(ITEM_ORIGINITE_KEY)) scene.load.image(ITEM_ORIGINITE_KEY, itemOriginiteUrl);
+      if (!scene.textures.exists(ITEM_LMD_KEY)) scene.load.image(ITEM_LMD_KEY, itemLmdUrl);
+    };
+
     class RhodesWorldScene extends Phaser.Scene {
       constructor() {
         super({ key: 'RhodesWorldScene' });
@@ -663,49 +712,17 @@ export function createM3Scene(
       private loop = createFixedLoop(() => this.fixedStep());
 
       preload() {
-        if (!this.textures.exists(CAT_SHEET_KEY)) {
-          this.load.spritesheet(CAT_SHEET_KEY, catSheetUrl, { frameWidth: 48, frameHeight: 48 });
+        if (!showTitle && options?.onLoadProgress) {
+          const handleProgress = (value: number) => {
+            options.onLoadProgress?.(Math.max(0, Math.min(1, value)));
+          };
+          this.load.on('progress', handleProgress);
+          this.load.once('complete', () => {
+            this.load.off('progress', handleProgress);
+            options.onLoadProgress?.(1);
+          });
         }
-        if (!this.textures.exists(NPC_SHEET_KEY)) {
-          this.load.spritesheet(NPC_SHEET_KEY, npcsSheetUrl, { frameWidth: 64, frameHeight: 64 });
-        }
-        if (!this.textures.exists(NPC_EXTRA_SHEET_KEY)) {
-          this.load.spritesheet(NPC_EXTRA_SHEET_KEY, npcsExtraSheetUrl, { frameWidth: 64, frameHeight: 64 });
-        }
-        if (!this.textures.exists(ENEMY_SHEET_KEY)) {
-          this.load.spritesheet(ENEMY_SHEET_KEY, enemiesSheetUrl, { frameWidth: 48, frameHeight: 32 });
-        }
-        if (!this.textures.exists(MIMIC_SHEET_KEY)) {
-          this.load.spritesheet(MIMIC_SHEET_KEY, mimicsSheetUrl, { frameWidth: 48, frameHeight: 48 });
-        }
-        if (!this.textures.exists(COMBAT_VFX_SHEET_KEY)) {
-          this.load.spritesheet(COMBAT_VFX_SHEET_KEY, combatVfxSheetUrl, { frameWidth: 64, frameHeight: 48 });
-        }
-        if (!this.textures.exists(KALTSIT_CHASE_SHEET_KEY)) {
-          this.load.spritesheet(KALTSIT_CHASE_SHEET_KEY, kaltsitChaseSheetUrl, { frameWidth: 80, frameHeight: 80 });
-        }
-        if (!this.textures.exists(DOCTOR_CHASE_SHEET_KEY)) {
-          this.load.spritesheet(DOCTOR_CHASE_SHEET_KEY, doctorChaseSheetUrl, { frameWidth: 80, frameHeight: 80 });
-        }
-        if (!this.textures.exists(PRTS_BOSS_SHEET_KEY)) {
-          this.load.spritesheet(PRTS_BOSS_SHEET_KEY, prtsBossSheetUrl, { frameWidth: 96, frameHeight: 96 });
-        }
-        if (!this.textures.exists(BG_INFIRMARY_KEY)) this.load.image(BG_INFIRMARY_KEY, bgInfirmaryUrl);
-        if (!this.textures.exists(BG_INTERIOR_KEY)) this.load.image(BG_INTERIOR_KEY, bgInteriorUrl);
-        if (!this.textures.exists(BG_FAR_KEY)) this.load.image(BG_FAR_KEY, bgFarUrl);
-        if (!this.textures.exists(BG_MID_KEY)) this.load.image(BG_MID_KEY, bgMidUrl);
-        if (!this.textures.exists(BG_SUN_FAR_KEY)) this.load.image(BG_SUN_FAR_KEY, bgSunFarUrl);
-        if (!this.textures.exists(BG_GREENHOUSE_KEY)) this.load.image(BG_GREENHOUSE_KEY, bgGreenhouseUrl);
-        if (!this.textures.exists(BG_TRAINING_KEY)) this.load.image(BG_TRAINING_KEY, bgTrainingUrl);
-        if (!this.textures.exists(BG_WORKSHOP_KEY)) this.load.image(BG_WORKSHOP_KEY, bgWorkshopUrl);
-        if (!this.textures.exists(BG_CARGO_KEY)) this.load.image(BG_CARGO_KEY, bgCargoUrl);
-        if (!this.textures.exists(BG_PIPEWAY_KEY)) this.load.image(BG_PIPEWAY_KEY, bgPipewayUrl);
-        if (!this.textures.exists(BG_COMMAND_KEY)) this.load.image(BG_COMMAND_KEY, bgCommandUrl);
-        if (!this.textures.exists(BG_PRTS_CORE_KEY)) this.load.image(BG_PRTS_CORE_KEY, bgPrtsCoreUrl);
-        if (!this.textures.exists(ITEM_SANITY_KEY)) this.load.image(ITEM_SANITY_KEY, itemSanityUrl);
-        if (!this.textures.exists(ITEM_DEVICE_KEY)) this.load.image(ITEM_DEVICE_KEY, itemDeviceUrl);
-        if (!this.textures.exists(ITEM_ORIGINITE_KEY)) this.load.image(ITEM_ORIGINITE_KEY, itemOriginiteUrl);
-        if (!this.textures.exists(ITEM_LMD_KEY)) this.load.image(ITEM_LMD_KEY, itemLmdUrl);
+        queueGameplayAssets(this);
       }
 
       create(data?: RoomInitData) {
@@ -847,7 +864,7 @@ export function createM3Scene(
             this.mimicSprites.set(mimic.id, spr);
           }
           this.chaseLabel = chaseMode
-            ? this.add.text(0, 118, '凯尔希体检追捕中!', {
+            ? this.add.text(0, 118, 'Mon3tr，回来打疫苗!', {
               fontFamily: "Bender, 'Source Han Sans SC', sans-serif",
               fontSize: '10px',
               fontStyle: 'bold',
@@ -1345,7 +1362,7 @@ export function createM3Scene(
             });
           }
           if (this.chaseLabel) {
-            const quips = ['凯尔希体检追捕中!', 'M3，回来打疫苗!', '别跑，把博士放下!'];
+            const quips = ['Mon3tr，回来打疫苗!', '别跑，把博士放下!'];
             const qIdx = Math.floor(elapsedMs / 3200) % quips.length;
             this.chaseLabel.setText(quips[qIdx]);
             this.chaseLabel.setPosition(Math.max(54, kx), Math.max(46, ky - 82));
@@ -3374,6 +3391,8 @@ export function createM3Scene(
         onAction: (action) => options?.onTitleAction?.(action),
         hasSave: () => !gymMode && hasCheckpointSave(loadM3Save()),
         isModalOpen: () => titleModalOpen,
+        preloadExtra: queueGameplayAssets,
+        onLoadProgress: (progress) => options?.onLoadProgress?.(progress),
         onReady: () => {
           host.querySelector('canvas')?.setAttribute('aria-hidden', 'true');
           options?.onHasSaveChange?.(!gymMode && hasCheckpointSave(loadM3Save()));

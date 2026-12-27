@@ -46,6 +46,8 @@ export type TitleSceneHooks = Readonly<{
   hasSave: () => boolean;
   isModalOpen: () => boolean;
   onReady: () => void;
+  preloadExtra?: (scene: Phaser.Scene) => void;
+  onLoadProgress?: (progress: number) => void;
 }>;
 
 function drawHazardStripe(
@@ -206,12 +208,23 @@ export function createTitleScene(
     }
 
     preload() {
+      if (hooks.onLoadProgress) {
+        const handleProgress = (value: number) => {
+          hooks.onLoadProgress?.(Math.max(0, Math.min(1, value)));
+        };
+        this.load.on('progress', handleProgress);
+        this.load.once('complete', () => {
+          this.load.off('progress', handleProgress);
+          hooks.onLoadProgress?.(1);
+        });
+      }
       if (!this.textures.exists(BG_COMMAND_KEY)) this.load.image(BG_COMMAND_KEY, bgCommandUrl);
       if (!this.textures.exists(BG_CARGO_KEY)) this.load.image(BG_CARGO_KEY, bgCargoUrl);
       if (!this.textures.exists(BG_SUN_FAR_KEY)) this.load.image(BG_SUN_FAR_KEY, bgSunFarUrl);
       if (!this.textures.exists(TITLE_DOCTOR_KEY)) this.load.image(TITLE_DOCTOR_KEY, titleDoctorUrl);
       if (!this.textures.exists(TITLE_ELYSIUM_KEY)) this.load.image(TITLE_ELYSIUM_KEY, titleElysiumUrl);
       if (!this.textures.exists(TITLE_M3_CAT_KEY)) this.load.image(TITLE_M3_CAT_KEY, titleM3CatUrl);
+      hooks.preloadExtra?.(this);
     }
 
     create() {

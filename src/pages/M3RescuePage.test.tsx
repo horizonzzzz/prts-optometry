@@ -89,7 +89,7 @@ it('clears held keyboard input on blur and retry, focuses retry, destroys on unm
   expect(recallImg?.tagName).toBe('IMG');
   expect(recallImg?.getAttribute('src')).toBeTruthy();
   expect(container.querySelector('svg.m3-recall-image')).toBeNull();
-  expect(container.textContent).toContain('代管对象已收回医务室 · 累计回收 1 次');
+  expect(container.textContent).toContain('回到医务室起点 · 已失败 1 次');
   await act(async () => retry.click());
   expect(scene.retry).toHaveBeenCalledOnce();
   expect(input.sample()).toMatchObject({ left: false, pressed: false });
@@ -101,10 +101,19 @@ it('clears held keyboard input on blur and retry, focuses retry, destroys on unm
 
 it('destroys a scene that finishes loading after route unmount', async () => {
   let finish!: (scene: M3Scene) => void;
-  vi.mocked(createM3Scene).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  let reportProgress!: (progress: number) => void;
+  vi.mocked(createM3Scene).mockImplementation((_host, _controls, _onStatus, options) => new Promise((resolve) => {
+    reportProgress = options?.onLoadProgress ?? (() => {});
+    finish = resolve;
+  }));
   container = document.createElement('div');
   root = createRoot(container);
   await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  expect(container.textContent).toContain('Mon3tr正在溜出医务室…');
+  const bar = container.querySelector<HTMLElement>('[role="progressbar"]');
+  expect(bar).not.toBeNull();
+  await act(async () => reportProgress(0.5));
+  expect(Number(bar!.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(69);
   await act(async () => root!.unmount());
   root = undefined;
   const scene = { retry: vi.fn(), destroy: vi.fn() };
@@ -292,7 +301,7 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
 
   // Checkpoint recall offers both checkpoint continue and full restart
   await act(async () => report(snap({ ...geared, status: 'recalled', recallCount: 2, checkpointIndex: 1 })));
-  expect(container.textContent).toContain('已送回最近检查点 CP-02');
+  expect(container.textContent).toContain('回到最近检查点 CP-02 · 已失败 2 次');
   const buttons = container.querySelectorAll<HTMLButtonElement>('.m3-overlay__actions button');
   expect(buttons).toHaveLength(2);
   await act(async () => buttons[1].click());
@@ -326,6 +335,12 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   expect(overlay.textContent).toContain('PRTS 核心 // 已被注视');
   expect(overlay.querySelectorAll('.m3-badge--on')).toHaveLength(5);
   expect(overlay.querySelector('.m3-badge--prank')?.textContent).toContain('已中计');
+  const qrImages = overlay.querySelectorAll<HTMLImageElement>('.m3-clear-qr__img');
+  expect(qrImages).toHaveLength(2);
+  expect(qrImages[0].alt).toBe('QQ 二维码');
+  expect(qrImages[1].alt).toBe('森空岛二维码');
+  expect(overlay.textContent).toContain('QQ');
+  expect(overlay.textContent).toContain('森空岛');
   expect(overlay.querySelector('.m3-action')?.textContent).toBe('再次潜入');
 });
 

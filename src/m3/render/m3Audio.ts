@@ -70,6 +70,7 @@ export type M3SfxKind =
 
 export type M3AudioController = Readonly<{
   unlock(): void;
+  prefetchSfx(): void;
   setRoomTheme(theme: RoomTheme): void;
   setBgmOverride(track: M3BgmTrackId | null, fadeMs?: number): void;
   setMuted(muted: boolean): void;
@@ -619,6 +620,14 @@ export function createM3Audio(reducedMotion: boolean): M3AudioController {
   }
 
   return {
+    prefetchSfx() {
+      if (disposed || typeof fetch !== 'function') return;
+      for (const url of Object.values(SAMPLED_SFX_URLS)) {
+        void fetch(url).catch(() => {
+          // 预热失败时保持静默，实际播放仍走合成音效降级
+        });
+      }
+    },
     unlock() {
       if (disposed) return;
       const audioCtx = ensureContext();

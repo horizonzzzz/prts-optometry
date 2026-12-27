@@ -835,7 +835,7 @@ describe('M3 story feed', () => {
       text: '……小东西，别乱碰我的终端。', durationMs: 2600,
     });
     expect(STORY_TRIGGERS.prts_core_scare[1]).toMatchObject({
-      speaker: 'kaltsit', text: 'M3！立刻撤离底层核心区！', durationMs: 2400,
+      speaker: 'kaltsit', text: 'Mon3tr！立刻撤离底层核心区！', durationMs: 2400,
     });
     expect(STORY_TRIGGERS.fake_doctor[0].text).toContain('等身立牌');
     expect(STORY_TRIGGERS.fake_doctor[1].speaker).toBe('mon3tr');

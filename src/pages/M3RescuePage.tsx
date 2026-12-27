@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
+import type { M3Scene, M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
 import { hasCheckpointSave, loadM3Save } from '../m3/core/save';
 import { loadM3Settings, saveM3Settings, type M3Settings } from '../m3/core/settings';
@@ -26,6 +26,8 @@ import portraitKaltsit from '../../assets/m3/portrait-kaltsit.png?inline';
 import portraitMon3tr from '../../assets/m3/portrait-mon3tr.png?inline';
 import priestessStareImage from '../../assets/m3/priestess-stare.png?inline';
 import recallImage from '../../assets/m3/recall-kaltsit.png?inline';
+import qrQqUrl from '../../assets/7521a33230186fc1435c3077c4449634.png';
+import qrSkdUrl from '../../assets/b3a33055da1d8f99363e4042f4df035f.jpg';
 import '../styles/m3.scss';
 
 export function getClearRating(recallCount: number): 'S' | 'A' | 'B' | 'C' {
@@ -62,6 +64,8 @@ export default function M3RescuePage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<M3SceneSnapshot | null>(null);
   const [ready, setReady] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(4);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState(false);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
@@ -237,6 +241,7 @@ export default function M3RescuePage() {
     let mounted: M3Scene | undefined;
     const controls = input.current;
     setReady(false);
+    setLoadProgress(4);
     setOnTitle(!gymMode);
     setHasSave(!gymMode && hasCheckpointSave(loadM3Save()));
     setSettingsOpen(false);
@@ -245,11 +250,22 @@ export default function M3RescuePage() {
     setMapExpanded(false);
     setShopOpen(false);
     setBossRewardOpen(false);
+    const reportAssetProgress = (ratio: number) => {
+      if (cancelled) return;
+      const clamped = Math.max(0, Math.min(1, ratio));
+      const pct = Math.round(40 + clamped * 58);
+      setLoadProgress((prev) => Math.max(prev, pct));
+    };
     const sceneOptions = gymMode
-      ? { gymMode: true, initialSettings: settingsRef.current }
+      ? {
+        gymMode: true,
+        initialSettings: settingsRef.current,
+        onLoadProgress: reportAssetProgress,
+      }
       : {
         showTitle: true,
         initialSettings: settingsRef.current,
+        onLoadProgress: reportAssetProgress,
         onHasSaveChange: (nextHasSave: boolean) => {
           if (!cancelled) setHasSave(nextHasSave);
         },
@@ -265,20 +281,37 @@ export default function M3RescuePage() {
           }
         },
       };
-    void createM3Scene(
-      host.current!,
-      controls,
-      (next) => {
-        if (!cancelled) setSnapshot(next);
-      },
-      sceneOptions,
-    ).then((next) => {
-      if (cancelled) { next.destroy(); return; }
-      mounted = next;
-      scene.current = next;
-      setReady(true);
-      playArea.current?.focus({ preventScroll: true });
-    }).catch(() => { if (!cancelled) setError(true); });
+    const engineTimer = window.setInterval(() => {
+      if (cancelled) return;
+      setLoadProgress((prev) => (prev < 38 ? prev + Math.max(1, Math.ceil((38 - prev) * 0.22)) : prev));
+    }, 180);
+    void import('../m3/createM3Scene')
+      .then(({ createM3Scene }) => {
+        window.clearInterval(engineTimer);
+        if (cancelled) return undefined;
+        setLoadProgress((prev) => Math.max(prev, 40));
+        return createM3Scene(
+          host.current!,
+          controls,
+          (next) => {
+            if (!cancelled) setSnapshot(next);
+          },
+          sceneOptions,
+        );
+      })
+      .then((next) => {
+        if (!next) return;
+        if (cancelled) { next.destroy(); return; }
+        mounted = next;
+        scene.current = next;
+        setLoadProgress(100);
+        setReady(true);
+        playArea.current?.focus({ preventScroll: true });
+      })
+      .catch(() => {
+        window.clearInterval(engineTimer);
+        if (!cancelled) setError(true);
+      });
     const releaseKey = (event: KeyboardEvent) => {
       const action = KEY_ACTIONS[event.code];
       if (action) controls.set(event.code, action, false);
@@ -295,6 +328,7 @@ export default function M3RescuePage() {
     window.addEventListener('blur', clear);
     return () => {
       cancelled = true;
+      window.clearInterval(engineTimer);
       orientation.removeEventListener('change', clear);
       desktopPointer.removeEventListener('change', handlePointerMedia);
       window.removeEventListener('keyup', releaseKey);
@@ -303,7 +337,7 @@ export default function M3RescuePage() {
       mounted?.destroy();
       scene.current = null;
     };
-  }, [gymMode]);
+  }, [gymMode, loadAttempt]);
 
   // 离开 M3 路由返回总菜单时，解除移动端横屏锁定并退出全屏
   useEffect(() => () => {
@@ -585,7 +619,7 @@ export default function M3RescuePage() {
             {quickRecallActive && (
               <div className="m3-quick-recall" role="status" aria-live="polite">
                 <img src={portraitKaltsit} alt="" aria-hidden="true" className="m3-quick-recall__portrait" />
-                <span>凯尔希回收 #{run?.recallCount ?? 1} · 已拎回舱门入口</span>
+                <span>被凯尔希抓住了 #{run?.recallCount ?? 1} · 已回到入口</span>
               </div>
             )}
             {displayNotice && <p className="m3-notice" role="status">{displayNotice}</p>}
@@ -662,19 +696,58 @@ export default function M3RescuePage() {
                 </div>
               </div>
             )}
-            {(!ready || error) && <div className="m3-overlay" role="status"><div className="m3-overlay__panel"><p>{error ? '画面加载失败，请检查浏览器的 WebGL 支持。' : '小猫正在溜出医务室…'}</p></div></div>}
+            {(!ready || error) && (
+              <div className="m3-overlay m3-loader" role="status">
+                <div className="m3-overlay__panel m3-loader__panel">
+                  <span className="m3-eyebrow m3-loader__eyebrow">
+                    {error ? 'PRTS // LINK ERROR' : 'PRTS // LOADING'}
+                  </span>
+                  <p className="m3-loader__text">
+                    {error ? '画面加载失败，请检查浏览器的 WebGL 支持。' : 'Mon3tr正在溜出医务室…'}
+                  </p>
+                  {!error ? (
+                    <>
+                      <div
+                        className="m3-loader__bar"
+                        role="progressbar"
+                        aria-label="资源加载进度"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={loadProgress}
+                      >
+                        <div className="m3-loader__fill" style={{ width: `${loadProgress}%` }} />
+                      </div>
+                      <div className="m3-loader__meta">
+                        <span className="m3-loader__phase">
+                          {loadProgress < 40 ? '正在启动核心终端' : loadProgress < 98 ? '正在同步舰内影像' : '准备就绪'}
+                        </span>
+                        <strong className="m3-loader__pct">{loadProgress}%</strong>
+                      </div>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="m3-action"
+                      onClick={() => setLoadAttempt((n) => n + 1)}
+                    >
+                      重试加载
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             {ready && run?.status === 'recalled' && <div className="m3-overlay">
               <div className="m3-overlay__panel">
-                <span className="m3-eyebrow">PRTS // ASSET RECALLED</span>
-                <img src={recallImage} className="m3-recall-image" loading="eager" alt="回收完成：凯尔希面无表情地拎起小猫 M3。" />
+                <span className="m3-eyebrow">被凯尔希抓住了</span>
+                <img src={recallImage} className="m3-recall-image" loading="eager" alt="凯尔希面无表情地拎起小猫 M3。" />
                 <p className="m3-overlay__sub">
                   {hasCheckpoint
-                    ? `已送回最近检查点 CP-0${run.checkpointIndex + 1} · 累计回收 ${run.recallCount} 次`
-                    : `代管对象已收回医务室 · 累计回收 ${run.recallCount} 次`}
+                    ? `回到最近检查点 CP-0${run.checkpointIndex + 1} · 已失败 ${run.recallCount} 次`
+                    : `回到医务室起点 · 已失败 ${run.recallCount} 次`}
                 </p>
                 <div className="m3-overlay__actions">
                   <button ref={retry} type="button" className="m3-action" onClick={restart}>
-                    {hasCheckpoint ? '从检查点继续' : '重新出发'}
+                    {hasCheckpoint ? '从检查点继续' : '重新开始'}
                   </button>
                   {hasCheckpoint && (
                     <button type="button" className="m3-action m3-action--ghost" onClick={restartFromStart}>
@@ -685,14 +758,14 @@ export default function M3RescuePage() {
               </div>
             </div>}
             {ready && run?.status === 'complete' && <div className="m3-overlay" role="status">
-              <div className="m3-overlay__panel">
+              <div className="m3-overlay__panel m3-clear-panel">
                 <span className="m3-eyebrow">OPERATION CLEAR // RHODES ISLAND</span>
                 <h2>营救博士成功！</h2>
                 <div className="m3-result">
                   <span>探索区域 <strong>{normalVisitedCount}/{NORMAL_ROOM_COUNT}</strong></span>
                   <span>至纯源石 <strong>{run.originiteCount}/{run.totalOriginite}</strong></span>
                   <span>结余龙门币 <strong>{run.lmd}</strong></span>
-                  <span>回收次数 <strong>{run.recallCount}</strong></span>
+                  <span>失败次数 <strong>{run.recallCount}</strong></span>
                   <span>评级 <strong className="m3-result__rating">{getClearRating(run.recallCount)}</strong></span>
                 </div>
                 <div className="m3-result__badges">
@@ -709,6 +782,19 @@ export default function M3RescuePage() {
                   ) : run.discoveredPrtsCore && (
                     <span className="m3-badge m3-badge--core">PRTS 核心 // 已被注视</span>
                   )}
+                </div>
+                <div className="m3-clear-qr" aria-label="联系方式二维码">
+                  <span className="m3-clear-qr__title">欢迎加好友（</span>
+                  <div className="m3-clear-qr__grid">
+                    <figure className="m3-clear-qr__card">
+                      <img src={qrQqUrl} className="m3-clear-qr__img m3-clear-qr__img--qq" loading="lazy" alt="QQ 二维码" />
+                      <figcaption>QQ</figcaption>
+                    </figure>
+                    <figure className="m3-clear-qr__card">
+                      <img src={qrSkdUrl} className="m3-clear-qr__img m3-clear-qr__img--skd" loading="lazy" alt="森空岛二维码" />
+                      <figcaption>森空岛</figcaption>
+                    </figure>
+                  </div>
                 </div>
                 <button ref={retry} className="m3-action" type="button" onClick={restartFromStart}>再次潜入</button>
               </div>
