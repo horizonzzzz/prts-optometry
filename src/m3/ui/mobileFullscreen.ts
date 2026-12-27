@@ -12,6 +12,33 @@ type FullscreenDocument = Document & {
   webkitExitFullscreen?: () => Promise<void> | void;
 };
 
+export type InAppBrowserInfo = Readonly<{
+  isInApp: boolean;
+  appName: string;
+}>;
+
+const IN_APP_PATTERNS: readonly [RegExp, string][] = [
+  [/wxwork/i, '企业微信'],
+  [/micromessenger/i, '微信'],
+  [/\bqq\//i, 'QQ'],
+  [/weibo/i, '微博'],
+  [/dingtalk/i, '钉钉'],
+  [/alipayclient/i, '支付宝'],
+  [/feishu|lark/i, '飞书'],
+  [/bytedancewebview|aweme|douyin/i, '抖音'],
+];
+
+/**
+ * 识别常见 App 内置 WebView（微信 / QQ / 微博等）；避免误判独立的移动浏览器（如独立 QQ 浏览器 MQQBrowser）。
+ */
+export function detectInAppBrowser(userAgent?: string): InAppBrowserInfo {
+  const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  for (const [pattern, appName] of IN_APP_PATTERNS) {
+    if (pattern.test(ua)) return { isInApp: true, appName };
+  }
+  return { isInApp: false, appName: '' };
+}
+
 export function isCoarseTouchDevice(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(pointer: coarse)').matches;

@@ -13,6 +13,7 @@ import { M3ShopModal } from '../m3/ui/M3ShopModal';
 import { M3TouchJoystick } from '../m3/ui/M3TouchJoystick';
 import {
   canRequestFullscreen,
+  detectInAppBrowser,
   enterLandscapeFullscreen,
   exitLandscapeFullscreen,
   isCoarseTouchDevice,
@@ -83,6 +84,8 @@ export default function M3RescuePage() {
   const nearVine = Boolean(snapshot?.nearVine);
   const active = ready && !onTitle && run?.status === 'playing' && !modalOpen;
   const [displayNotice, setDisplayNotice] = useState('');
+  const [inAppBrowser] = useState(() => detectInAppBrowser());
+  const [inAppDismissed, setInAppDismissed] = useState(false);
 
   async function toggleFullscreen() {
     input.current.clear();
@@ -720,6 +723,29 @@ export default function M3RescuePage() {
                 </button>
               )}
             </div>
+            {inAppBrowser.isInApp && !inAppDismissed && (
+              <div className="m3-inapp-tip" role="alertdialog" aria-label="外部浏览器打开提示">
+                <div className="m3-inapp-tip__arrow" aria-hidden="true">↗</div>
+                <div className="m3-inapp-tip__panel">
+                  <span className="m3-eyebrow">PRTS // WEBVIEW DETECTED</span>
+                  <h2>请在外部浏览器中打开</h2>
+                  <p>
+                    检测到当前为 <strong>{inAppBrowser.appName}</strong> 内置页面，无法自动全屏横屏。
+                    点击右上角 <strong>⋯</strong> 选择「在浏览器中打开」可获得最佳体验。
+                  </p>
+                  <button
+                    type="button"
+                    className="m3-action m3-inapp-tip__btn"
+                    onClick={() => {
+                      setInAppDismissed(true);
+                      playArea.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    先在这里继续
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
         <p className="m3-instructions" id="m3-instructions">M3 营救行动。方向键 / A·D 移动，W / S / ↓ 攀爬与下劈方向，空格 / Z / ↑ 跳跃，J / C 猫爪攻击（空中 ↓+攻击 下劈弹跳），Shift / K / X 冲刺，E / F 打开可露希尔商店，M / Tab 打开罗德岛战术地图；触屏使用屏幕按钮。</p>

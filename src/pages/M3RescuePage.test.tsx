@@ -9,7 +9,7 @@ import { buyShopItem } from '../m3/core/shop';
 import type { GameInput } from '../m3/core/input';
 import type { StoryLine } from '../m3/core/story';
 import { computeJoystickState } from '../m3/ui/M3TouchJoystick';
-import { enterLandscapeFullscreen } from '../m3/ui/mobileFullscreen';
+import { detectInAppBrowser, enterLandscapeFullscreen } from '../m3/ui/mobileFullscreen';
 import IndexPage from './IndexPage';
 import M3RescuePage, { getClearRating } from './M3RescuePage';
 
@@ -605,4 +605,54 @@ it('shows title screen actions (start, settings, back) and persists audio/touch 
   await act(async () => continueBtn.click());
   expect(scene.continueGame).toHaveBeenCalledOnce();
   expect(container.querySelector('.m3-title-hits')).toBeNull();
+});
+
+it('detects common in-app WebViews without flagging standalone browsers', () => {
+  expect(detectInAppBrowser('Mozilla/5.0 MicroMessenger/8.0.49 NetType/WIFI')).toEqual({
+    isInApp: true,
+    appName: '微信',
+  });
+  expect(detectInAppBrowser('Mozilla/5.0 wxwork/4.1.0 MicroMessenger/7.0')).toEqual({
+    isInApp: true,
+    appName: '企业微信',
+  });
+  expect(detectInAppBrowser('Mozilla/5.0 V1_AND_SQ_9.0.0 QQ/9.0.0.1')).toEqual({
+    isInApp: true,
+    appName: 'QQ',
+  });
+  expect(detectInAppBrowser('Mozilla/5.0 Mobile MQQBrowser/14.0 Chrome/109 Safari/537.36')).toEqual({
+    isInApp: false,
+    appName: '',
+  });
+  expect(detectInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1')).toEqual({
+    isInApp: false,
+    appName: '',
+  });
+});
+
+it('shows dismissible open-in-browser prompt inside WeChat WebView', async () => {
+  const originalUa = navigator.userAgent;
+  Object.defineProperty(navigator, 'userAgent', {
+    configurable: true,
+    value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) MicroMessenger/8.0.49',
+  });
+  vi.mocked(createM3Scene).mockResolvedValue({
+    destroy: vi.fn(),
+    retry: vi.fn(),
+    startGame: vi.fn(),
+  });
+  try {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+    const tip = container.querySelector('.m3-inapp-tip');
+    expect(tip).not.toBeNull();
+    expect(tip?.textContent).toContain('微信');
+    expect(tip?.textContent).toContain('在浏览器中打开');
+    await act(async () => tip!.querySelector<HTMLButtonElement>('.m3-inapp-tip__btn')!.click());
+    expect(container.querySelector('.m3-inapp-tip')).toBeNull();
+  } finally {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUa });
+  }
 });
