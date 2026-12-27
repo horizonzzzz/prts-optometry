@@ -2,16 +2,15 @@
 
 ## Project overview
 
-移动端优先的 PRTS 同人游戏合集（fan game collection）：两个独立小游戏共用一套构建、路由、样式 token 与部署。总菜单位于 `#/index`，旧验光根路由保留以兼容已印出的二维码。
+移动端优先的 PRTS 同人游戏合集（fan game collection）：两个独立小游戏共用一套构建、样式 token 与部署，采用多入口（MPA）独立 HTML 打包。`/`（以及重定向自 `/index`）为总菜单，`/optometry` 为验光游戏，`/m3` 为横版跳跃小游戏。
 
 Stack:
 
-- React 19 + TypeScript + Vite 8
-- PixiJS 8（验光游戏，默认视觉终端）
-- Phaser 4.2.1 + Arcade Physics（M3 横版跳跃，独立 lazy 路由）
-- GSAP 3（验光的 DOM 后备版本与 stage 过渡）
+- React 19 + TypeScript + Vite 8（多入口 MPA）
+- PixiJS 8（验光游戏，独立入口 `/optometry`）
+- Phaser 4.2.1 + Arcade Physics（M3 横版跳跃，独立入口 `/m3`）
+- GSAP 3（验光的 DOM 后备版本 `/legacy-dom`）
 - Sass/SCSS (no Tailwind)
-- React Router 7 (`HashRouter`)
 - Vitest
 - Cloudflare Workers + Wrangler (`@cloudflare/vite-plugin`)
 
@@ -75,15 +74,14 @@ fonts/                        # local Bender / Novecento / Source Han Sans SC
 docs/                         # 各游戏设计文档
 ```
 
-### Routes
+### Routes (MPA)
 
-| Path | Page | Notes |
-|------|------|--------|
-| `#/index` | `IndexPage` | PRTS 总菜单 |
-| `#/` | `OptometryPage` | 验光默认入口；保留旧二维码 |
-| `#/legacy-dom` | `LegacyDomPage` | 验光 GSAP + DOM 实现 |
-| `#/m3` | `M3RescuePage` | Phaser + Arcade Physics 验证场 |
-| other | redirect to `#/index` | |
+| Path | Entry | Page | Notes |
+|------|-------|------|-------|
+| `/`、`/index` | `index.html` / `src/entries/index.tsx` | `IndexPage` | PRTS 总菜单；`/index` 通过 `public/_redirects` 重定向到 `/` |
+| `/optometry` | `optometry.html` / `src/entries/optometry.tsx` | `OptometryPage` | 验光默认入口 |
+| `/legacy-dom` | `legacy-dom.html` / `src/entries/legacy-dom.tsx` | `LegacyDomPage` | 验光 GSAP + DOM 实现 |
+| `/m3` | `m3.html` / `src/entries/m3.tsx` | `M3RescuePage` | Phaser + Arcade Physics 横版跳跃 |
 
 ## 验光游戏（optometry）
 
@@ -196,8 +194,9 @@ When changing stage flow, copy keys, layout breakpoints, entry boot timing, or m
 
 ## Build and deploy
 
-- `vite.config.ts`: `base: './'`, React plugin, Cloudflare plugin, `server.host = '0.0.0.0'`
-- `wrangler.jsonc`: SPA `not_found_handling`, worker name `prts-fan-games`, `nodejs_compat`
+- `vite.config.ts`: `base: '/'`, MPA `build.rollupOptions.input` (`index`, `optometry`, `m3`, `legacy-dom`), dev rewrite middleware, React plugin, Cloudflare plugin, `server.host = '0.0.0.0'`
+- `wrangler.jsonc`: `assets.not_found_handling: "none"`, worker name `prts-fan-games`, `nodejs_compat`
+- `public/_redirects`: `/index` 与 `/index/` 302 重定向到 `/`
 - Production path: `npm run deploy` (build then `wrangler deploy`)
 - Local worker preview: `npm run preview`
 

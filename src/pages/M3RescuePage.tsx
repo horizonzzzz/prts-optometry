@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { M3Scene, M3SceneSnapshot } from '../m3/createM3Scene';
 import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
 import { hasCheckpointSave, loadM3Save } from '../m3/core/save';
@@ -7,7 +6,6 @@ import { loadM3Settings, saveM3Settings, type M3Settings } from '../m3/core/sett
 import type { ShopItemId, ShopPurchaseResult } from '../m3/core/shop';
 import { hudLabels, BOSS_PHASES } from '../m3/ui/hudModel';
 import { ABILITY_UNLOCKS } from '../m3/core/story';
-import { M3Minimap } from '../m3/ui/M3Minimap';
 import { M3SettingsModal } from '../m3/ui/M3SettingsModal';
 import { M3ShopModal } from '../m3/ui/M3ShopModal';
 import { M3TouchJoystick } from '../m3/ui/M3TouchJoystick';
@@ -19,8 +17,11 @@ import {
   isCoarseTouchDevice,
   isDocumentFullscreen,
 } from '../m3/ui/mobileFullscreen';
-import { GYM_ZONES } from '../m3/world/gymWarehouse';
-import { NORMAL_ROOM_COUNT, WORLD_ROOMS } from '../m3/world/worldMap';
+import { GYM_ZONES } from '../m3/world/gymZones';
+import { NORMAL_ROOM_COUNT, SECRET_ROOM_ID } from '../m3/world/worldMeta';
+
+// 地图组件依赖完整 LDtk 世界数据，延迟到游戏就绪且退出标题页后再加载，避免阻塞首屏进度条。
+const M3Minimap = lazy(() => import('../m3/ui/M3Minimap').then((mod) => ({ default: mod.M3Minimap })));
 import portraitClosure from '../../assets/m3/portrait-closure.png?inline';
 import portraitKaltsit from '../../assets/m3/portrait-kaltsit.png?inline';
 import portraitMon3tr from '../../assets/m3/portrait-mon3tr.png?inline';
@@ -43,9 +44,7 @@ function isDesktopFinePointer(): boolean {
 }
 
 export default function M3RescuePage() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const gymMode = new URLSearchParams(location.search).get('gym') === '1';
+  const gymMode = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('gym') === '1';
   const host = useRef<HTMLDivElement>(null);
   const playArea = useRef<HTMLElement>(null);
   const retry = useRef<HTMLButtonElement>(null);
@@ -186,7 +185,7 @@ export default function M3RescuePage() {
 
   function returnToTitle() {
     if (gymMode) {
-      navigate('/index');
+      window.location.assign('/');
       return;
     }
     setMapExpanded(false);
@@ -277,7 +276,7 @@ export default function M3RescuePage() {
           } else if (action === 'settings') {
             openSettings();
           } else if (action === 'back') {
-            navigate('/index');
+            window.location.assign('/');
           }
         },
       };
@@ -426,7 +425,7 @@ export default function M3RescuePage() {
   const shield = run?.shield ?? 0;
   const hasCheckpoint = (run?.checkpointIndex ?? -1) >= 0;
   const normalVisitedCount = run
-    ? run.visitedRooms.filter((id) => !WORLD_ROOMS[id].secret).length
+    ? run.visitedRooms.filter((id) => id !== SECRET_ROOM_ID).length
     : 1;
   const abilityBanner = snapshot?.abilityUnlock;
   const activeAbilityDef = abilityBanner && run?.status === 'playing' && !modalOpen
@@ -504,9 +503,9 @@ export default function M3RescuePage() {
                 <button type="button" className="m3-title-hit m3-title-hit--settings" onClick={openSettings}>
                   设置
                 </button>
-                <Link to="/index" className="m3-title-hit m3-title-hit--back">
+                <a href="/" className="m3-title-hit m3-title-hit--back">
                   返回
-                </Link>
+                </a>
               </nav>
             )}
             {!onTitle && (
@@ -582,21 +581,23 @@ export default function M3RescuePage() {
               </div>
             )}
             {!gymMode && !onTitle && ready && run?.status === 'playing' && (
-              <M3Minimap
-                run={run}
-                playerNorm={snapshot?.playerNorm}
-                expanded={mapExpanded}
-                unlockedCheckpointRooms={snapshot?.unlockedCheckpointRooms}
-                onFastTravel={(targetRoomId) => {
-                  setMapExpanded(false);
-                  scene.current?.setPaused?.(false);
-                  input.current.clear();
-                  scene.current?.fastTravel?.(targetRoomId);
-                  playArea.current?.focus({ preventScroll: true });
-                }}
-                onRestartFull={restartFromStart}
-                onToggleExpand={toggleMap}
-              />
+              <Suspense fallback={null}>
+                <M3Minimap
+                  run={run}
+                  playerNorm={snapshot?.playerNorm}
+                  expanded={mapExpanded}
+                  unlockedCheckpointRooms={snapshot?.unlockedCheckpointRooms}
+                  onFastTravel={(targetRoomId) => {
+                    setMapExpanded(false);
+                    scene.current?.setPaused?.(false);
+                    input.current.clear();
+                    scene.current?.fastTravel?.(targetRoomId);
+                    playArea.current?.focus({ preventScroll: true });
+                  }}
+                  onRestartFull={restartFromStart}
+                  onToggleExpand={toggleMap}
+                />
+              </Suspense>
             )}
             {active && snapshot && (
               <div className="m3-instructions">

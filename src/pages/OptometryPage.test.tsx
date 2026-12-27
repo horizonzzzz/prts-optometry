@@ -2,7 +2,6 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOptometryScene, type DialogueSnapshot, type OptometryScene } from '../optometry/createOptometryScene';
 import OptometryPage from './OptometryPage';
@@ -42,7 +41,7 @@ async function renderPage() {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root?.render(<MemoryRouter><OptometryPage /></MemoryRouter>);
+    root?.render(<OptometryPage />);
     await Promise.resolve();
   });
 }

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { Link } from 'react-router-dom';
 import ambientAudio from '../../assets/audio/bgm.ea4286.mp3';
 import revealAudio from '../../assets/audio/luanxu.mp3';
 import {
@@ -404,7 +403,7 @@ export default function OptometryPage() {
     <main className="optometry-page" data-stage={state.stage} data-reveal-phase={state.revealPhase} data-started={started} data-entry-departing={entryDeparting} aria-label="视觉筛查体验">
       <div ref={canvasHostRef} className="optometry-canvas-host" aria-hidden="true" />
       {entryReady && !started && (
-        <Link className="optometry-hit optometry-index-hit" to="/index" aria-label="返回终端目录" />
+        <a className="optometry-hit optometry-index-hit" href="/" aria-label="返回终端目录" />
       )}
       {(!ready || needsHide) && !error && (
         needsHide ? (

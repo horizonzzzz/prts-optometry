@@ -26,8 +26,7 @@ export const WORLD_ROOM_LIST: readonly WorldRoom[] = Object.values(WORLD_ROOMS);
 
 export const INITIAL_ROOM_ID: RoomId = 'med_corridor';
 
-export const NORMAL_ROOM_COUNT = 12;
-export const TOTAL_ORIGINITE_COUNT = 8;
+export { NORMAL_ROOM_COUNT, TOTAL_ORIGINITE_COUNT } from './worldMeta';
 
 export function getRoom(id: RoomId): WorldRoom {
   return WORLD_ROOMS[id];

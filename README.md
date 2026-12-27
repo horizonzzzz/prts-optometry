@@ -18,14 +18,14 @@ Use `npm run preview` for a local Worker preview and `npm run deploy` to deploy.
 
 ## 游戏目录
 
-| 路由 | 游戏 | 引擎 | 代码 |
+| 路径 | 游戏 | 引擎 | 入口 |
 |------|------|------|------|
-| `#/index` | PRTS 终端目录 | React | `src/pages/IndexPage.tsx` |
-| `#/` | 光学诊断终端（验光） | PixiJS 8 | `src/optometry/`、`src/pages/OptometryPage.tsx` |
-| `#/legacy-dom` | 验光 DOM 后备版 | DOM + GSAP | `src/pages/LegacyDomPage.tsx` |
-| `#/m3` | 代管责任 · M3（横版跳跃） | Phaser 4.2.1 | `src/m3/`、`src/pages/M3RescuePage.tsx` |
+| `/`、`/index` | PRTS 终端目录 | React | `index.html`、`src/entries/index.tsx`、`src/pages/IndexPage.tsx` |
+| `/optometry` | 光学诊断终端（验光） | PixiJS 8 | `optometry.html`、`src/entries/optometry.tsx`、`src/pages/OptometryPage.tsx` |
+| `/legacy-dom` | 验光 DOM 后备版 | DOM + GSAP | `legacy-dom.html`、`src/entries/legacy-dom.tsx`、`src/pages/LegacyDomPage.tsx` |
+| `/m3` | 拯救大兵博士（横版跳跃） | Phaser 4.2.1 | `m3.html`、`src/entries/m3.tsx`、`src/pages/M3RescuePage.tsx` |
 
-`#/` 保留验光入口，兼容已印出去的二维码；验光入口首页左上角有返回目录的入口，进入流程后隐藏。
+各页面采用多入口（MPA）独立 HTML 打包，彼此不共享运行时代码或前置加载屏；`/index` 会重定向到 `/`。验光入口首页左上角有返回目录的入口，进入流程后隐藏。
 
 ## 两个游戏的代码约定
 

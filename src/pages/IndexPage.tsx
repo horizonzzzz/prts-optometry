@@ -1,15 +1,6 @@
-import { Link } from 'react-router-dom';
-import { enterLandscapeFullscreen, isCoarseTouchDevice } from '../m3/ui/mobileFullscreen';
 import '../styles/terminal.scss';
 
 export default function IndexPage() {
-  function handleEnterM3() {
-    // 须在点击手势同步栈内对根元素触发全屏，路由切换至懒加载的 M3 页面后全屏与横屏锁定才能延续
-    if (isCoarseTouchDevice()) {
-      void enterLandscapeFullscreen();
-    }
-  }
-
   return (
     <main className="terminal-page">
       <div className="terminal-shell">
@@ -24,16 +15,16 @@ export default function IndexPage() {
           <span className="terminal-watermark" aria-hidden="true">PRTS</span>
         </section>
         <nav className="terminal-modules" aria-label="游戏终端">
-          <Link className="terminal-module terminal-module--vision" to="/">
+          <a className="terminal-module terminal-module--vision" href="/optometry">
             <span className="terminal-module__number">00</span>
             <span className="terminal-module__copy"><small>OPTICAL DIAGNOSTICS</small><strong>光学诊断终端</strong><span>校准、观测，等待另一端的回应。</span></span>
             <span className="terminal-module__state">{import.meta.env.VITE_NEED_HIDE === 'true' ? 'LOCKED' : 'ACTIVE'} <b aria-hidden="true">↗</b></span>
-          </Link>
-          <Link className="terminal-module terminal-module--m3" to="/m3" onClick={handleEnterM3}>
+          </a>
+          <a className="terminal-module terminal-module--m3" href="/m3">
             <span className="terminal-module__number">01</span>
             <span className="terminal-module__copy"><small>RHODES DECK // RESCUE</small><strong>拯救大兵博士</strong><span>紧急求救信号 · 待响应</span></span>
             <span className="terminal-module__state">ACTIVE <b aria-hidden="true">↗</b></span>
-          </Link>
+          </a>
           <div className="terminal-module terminal-module--offline" aria-disabled="true">
             <span className="terminal-module__number">02</span>
             <span className="terminal-module__copy"><small>UNASSIGNED CHANNEL</small><strong>等待信号</strong><span>暂无可用模块</span></span>

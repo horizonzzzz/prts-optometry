@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1016" />
+    <meta name="description" content="拯救大兵博士：Mon3tr 溜出医务室的罗德岛横版跳跃同人小游戏。" />
+    <title>拯救大兵博士 // M3</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23252a2d' d='M16 1 29 16 16 31 3 16 16 1Z'/%3E%3Cpath fill='%23ffd802' d='m16 7 7 9-7 9-7-9 7-9Z'/%3E%3C/svg%3E" />
+    <style>
+      * { box-sizing: border-box; }
+      html, body, #root { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b1016; }
+      .boot-m3 {
+        position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+        padding: 20px; text-align: center;
+        color: #edf2f1;
+        font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        background: repeating-linear-gradient(0deg, #9ecce008 0 1px, transparent 1px 4px), #0b1016;
+      }
+      .boot-m3__panel {
+        display: flex; flex-direction: column; align-items: center; gap: 10px;
+        width: min(440px, 100%); padding: 20px 24px;
+        border: 1px solid #2b3742; border-top: 2px solid #ffd802;
+        background: #101b26;
+        box-shadow: inset 0 0 0 3px #0b1016, inset 0 0 0 4px #38495a;
+        clip-path: polygon(0 6px, 3px 6px, 3px 3px, 6px 3px, 6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 3px) calc(100% - 6px), calc(100% - 3px) calc(100% - 3px), calc(100% - 6px) calc(100% - 3px), calc(100% - 6px) 100%, 0 100%);
+      }
+      .boot-m3__eyebrow { color: #0098dc; font-size: 10px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
+      .boot-m3__text { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: .04em; color: #edf2f1; }
+      .boot-m3__bar {
+        width: 100%; height: 18px; padding: 3px; border: 2px solid #38495a;
+        background: #070b10; box-shadow: inset 0 0 0 1px #0b1016, 0 2px 0 #05090d; overflow: hidden;
+      }
+      .boot-m3__fill {
+        width: 4%; height: 100%;
+        background:
+          repeating-linear-gradient(90deg, transparent 0 10px, #0b1016 10px 12px),
+          linear-gradient(90deg, #ffd802 0%, #4ade80 100%);
+      }
+      .boot-m3__meta { display: flex; justify-content: space-between; align-items: center; width: 100%; font-size: 11px; color: #8b9aa7; }
+      .boot-m3__pct { color: #ffd802; font-family: monospace; font-size: 13px; font-variant-numeric: tabular-nums; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="boot-m3" role="status">
+        <div class="boot-m3__panel">
+          <span class="boot-m3__eyebrow">PRTS // LOADING</span>
+          <p class="boot-m3__text">Mon3tr正在溜出医务室…</p>
+          <div class="boot-m3__bar" role="progressbar" aria-label="资源加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4">
+            <div class="boot-m3__fill"></div>
+          </div>
+          <div class="boot-m3__meta">
+            <span>正在启动核心终端</span>
+            <strong class="boot-m3__pct">4%</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/entries/m3.tsx"></script>
+  </body>
+</html>

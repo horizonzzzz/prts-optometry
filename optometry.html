@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#dce1e2" />
+    <meta name="description" content="PRTS 光学诊断终端：非官方明日方舟同人视觉筛查互动体验。" />
+    <title>PRTS // 光学诊断终端</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23252a2d' d='M16 1 29 16 16 31 3 16 16 1Z'/%3E%3Cpath fill='%23e9e9e3' d='m16 7 7 9-7 9-7-9 7-9Z'/%3E%3C/svg%3E" />
+    <style>
+      html, body, #root { margin: 0; min-height: 100%; background: #101516; }
+      .boot-optometry {
+        position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px;
+        color: #41b9ee; background: #101516; font: 11px monospace; letter-spacing: .18em;
+      }
+      .boot-optometry::after {
+        content: ''; width: 178px; height: 5px;
+        background: repeating-linear-gradient(-45deg, #ffd802 0 7px, #101416 7px 14px);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"><div class="boot-optometry">PRTS // INITIALIZING OPTICAL ARRAY</div></div>
+    <script type="module" src="/src/entries/optometry.tsx"></script>
+  </body>
+</html>

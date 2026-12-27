@@ -1,7 +1,6 @@
 /* @vitest-environment jsdom */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createM3Scene, type M3Scene, type M3SceneSnapshot } from '../m3/createM3Scene';
 import { createRun, unlockClosureGear, unlockDoubleJump } from '../m3/core/progress';
@@ -35,6 +34,7 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   container?.remove();
   root = undefined;
+  window.history.replaceState({}, '', '/');
   vi.resetAllMocks();
 });
 
@@ -61,7 +61,7 @@ it('clears held keyboard input on blur and retry, focuses retry, destroys on unm
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  await act(async () => root!.render(<M3RescuePage />));
   await enterFromTitle(container);
   const area = container.querySelector<HTMLElement>('.m3-play')!;
   expect(container.querySelector('.terminal-header, .terminal-footer')).toBeNull();
@@ -108,7 +108,7 @@ it('destroys a scene that finishes loading after route unmount', async () => {
   }));
   container = document.createElement('div');
   root = createRoot(container);
-  await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  await act(async () => root!.render(<M3RescuePage />));
   expect(container.textContent).toContain('Mon3tr正在溜出医务室…');
   const bar = container.querySelector<HTMLElement>('[role="progressbar"]');
   expect(bar).not.toBeNull();
@@ -146,8 +146,9 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  await act(async () => root!.render(<M3RescuePage />));
   await enterFromTitle(container);
+  await act(async () => { await import('../m3/ui/M3Minimap'); });
   expect(container.querySelector('.m3-location, .m3-comms, .m3-ability-banner, .m3-minimap svg')).toBeNull();
   const status = container.querySelector('.m3-status-text')!;
   expect(status.textContent).toContain('MED-01 · 医务室逃脱廊');
@@ -368,14 +369,11 @@ it('renders virtual joystick + attack controls and supports ?gym=1 quick bar', a
     });
     return scene;
   });
+  window.history.replaceState({}, '', '/m3?gym=1');
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root!.render(
-    <MemoryRouter initialEntries={['/m3?gym=1']}>
-      <M3RescuePage />
-    </MemoryRouter>,
-  ));
+  await act(async () => root!.render(<M3RescuePage />));
 
   expect(container.querySelector('[aria-label="移动摇杆"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="猫爪攻击"]')).not.toBeNull();
@@ -428,7 +426,7 @@ it('hides on-screen touch controls on desktop fine-pointer devices until touch i
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  await act(async () => root!.render(<M3RescuePage />));
   await enterFromTitle(container);
 
   expect(container.querySelector('.m3-controls--move')).toBeNull();
@@ -445,7 +443,7 @@ it('hides on-screen touch controls on desktop fine-pointer devices until touch i
   expect(container.querySelector('.m3-joystick--vine')).not.toBeNull();
 });
 
-it('auto-requests landscape fullscreen from IndexPage on coarse touch devices and degrades silently on iOS', async () => {
+it('uses plain MPA links on IndexPage and triggers landscape fullscreen from M3 controls while degrading silently on iOS', async () => {
   const docEl = document.documentElement;
   const origReq = docEl.requestFullscreen;
   const origOrientation = screen.orientation;
@@ -462,7 +460,7 @@ it('auto-requests landscape fullscreen from IndexPage on coarse touch devices an
     Object.defineProperty(screen, 'orientation', { configurable: true, value: { lock, unlock } });
     Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exitFullscreen });
 
-    // 1. 手机触屏（Android 能力完整）：从 IndexPage 点击 M3 入口自动触发全屏 + 锁横屏
+    // 1. 多入口下目录页使用原生 <a> 跳转，跨文档导航无法延续全屏，因此点击入口不提前请求全屏
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       value: vi.fn((query: string) => ({
@@ -474,29 +472,18 @@ it('auto-requests landscape fullscreen from IndexPage on coarse touch devices an
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
-    await act(async () => root!.render(<MemoryRouter><IndexPage /></MemoryRouter>));
+    await act(async () => root!.render(<IndexPage />));
+    const visionLink = container.querySelector<HTMLAnchorElement>('.terminal-module--vision')!;
     const m3Link = container.querySelector<HTMLAnchorElement>('.terminal-module--m3')!;
+    expect(visionLink.getAttribute('href')).toBe('/optometry');
+    expect(m3Link.getAttribute('href')).toBe('/m3');
     expect(m3Link.textContent).toContain('拯救大兵博士');
-    await act(async () => { m3Link.click(); });
-    expect(requestFullscreen).toHaveBeenCalledOnce();
-    expect(lock).toHaveBeenCalledWith('landscape');
-
-    // 2. PC 端点击不触发自动全屏
-    requestFullscreen.mockClear();
-    lock.mockClear();
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: vi.fn((query: string) => ({
-        matches: query === '(hover: hover) and (pointer: fine)',
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      })),
-    });
+    m3Link.addEventListener('click', (event) => event.preventDefault());
     await act(async () => { m3Link.click(); });
     expect(requestFullscreen).not.toHaveBeenCalled();
     expect(lock).not.toHaveBeenCalled();
 
-    // 3. iOS 不支持全屏与锁屏方向：静默降级且不展示一键全屏横屏按钮
+    // 2. iOS 不支持全屏与锁屏方向：静默降级且不展示一键全屏横屏按钮
     Object.defineProperty(docEl, 'requestFullscreen', { configurable: true, value: undefined });
     Object.defineProperty(screen, 'orientation', { configurable: true, value: undefined });
     const res = await enterLandscapeFullscreen();
@@ -507,15 +494,18 @@ it('auto-requests landscape fullscreen from IndexPage on coarse touch devices an
       onStatus(snap());
       return scene;
     });
-    await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+    await act(async () => root!.render(<M3RescuePage />));
     expect(container.querySelector('.m3-rotate__btn')).toBeNull();
 
-    // 4. 支持全屏的 Android 设备在竖屏遮罩提供一键全屏横屏按钮，卸载离开时自动解锁并退出全屏
+    // 3. 支持全屏的 Android 设备在竖屏遮罩提供一键全屏横屏按钮，点击后触发全屏与锁横屏，离开时自动解除
     Object.defineProperty(docEl, 'requestFullscreen', { configurable: true, value: requestFullscreen });
     Object.defineProperty(screen, 'orientation', { configurable: true, value: { lock, unlock } });
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: docEl });
-    await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
-    expect(container.querySelector('.m3-rotate__btn')).not.toBeNull();
+    await act(async () => root!.render(<M3RescuePage />));
+    const rotateBtn = container.querySelector<HTMLButtonElement>('.m3-rotate__btn')!;
+    expect(rotateBtn).not.toBeNull();
+    await act(async () => rotateBtn.click());
+    expect(lock).toHaveBeenCalledWith('landscape');
 
     await act(async () => root!.unmount());
     root = undefined;
@@ -551,11 +541,11 @@ it('shows title screen actions (start, settings, back) and persists audio/touch 
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+  await act(async () => root!.render(<M3RescuePage />));
 
   expect(container.querySelector('.m3-title-hit--start')?.textContent).toBe('开始游戏');
   expect(container.querySelector('.m3-title-hit--settings')?.textContent).toBe('设置');
-  expect(container.querySelector('.m3-title-hit--back')?.getAttribute('href')).toBe('/index');
+  expect(container.querySelector('.m3-title-hit--back')?.getAttribute('href')).toBe('/');
   expect(container.querySelector('.m3-tools')).toBeNull();
   expect(container.querySelector('.m3-controls--move')).toBeNull();
 
@@ -660,7 +650,7 @@ it('shows dismissible open-in-browser prompt inside WeChat WebView', async () =>
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
-    await act(async () => root!.render(<MemoryRouter><M3RescuePage /></MemoryRouter>));
+    await act(async () => root!.render(<M3RescuePage />));
     const tip = container.querySelector('.m3-inapp-tip');
     expect(tip).not.toBeNull();
     expect(tip?.textContent).toContain('微信');
