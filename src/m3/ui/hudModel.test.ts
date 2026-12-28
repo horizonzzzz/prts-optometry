@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createRun } from '../core/progress';
 import { getMapLayout } from './mapLayout';
-import { hudLabels, hudLayout, TOOL_GAP, TOOL_SIZE } from './hudModel';
+import { dashCooldownProgress, hudLayout, TOOL_GAP, TOOL_SIZE } from './hudModel';
 
 it('keeps the map below the toolbar and accounts for the canvas scale and safe insets', () => {
   for (const [width, height] of [[693, 390], [960, 540], [1536, 864]]) {
@@ -34,9 +34,10 @@ it('shares visibility, radar, secret rooms and collection markers between both m
   }
 });
 
-it('shows only acquired gear and refreshes dash and wind status', () => {
-  expect(hudLabels({ run: createRun() })).toEqual([]);
-  const run = { ...createRun(), hasDash: true, hasClawAmp: true };
-  expect(hudLabels({ run, dashReady: false })).toEqual(['冲刺充能', '晶爪+伤']);
-  expect(hudLabels({ run, dashReady: true, windActive: true })).toEqual(['冲刺就绪', '逆风', '晶爪+伤']);
+it('quantizes dash cooldown into a bottom-up recovery progress', () => {
+  expect(dashCooldownProgress(false, 42, 42)).toBe(1);
+  expect(dashCooldownProgress(true, 42, 42)).toBe(0);
+  expect(dashCooldownProgress(true, 21, 42)).toBe(0.5);
+  expect(dashCooldownProgress(true, 0, 42)).toBe(1);
+  expect(dashCooldownProgress(true, -5, 42)).toBe(1);
 });

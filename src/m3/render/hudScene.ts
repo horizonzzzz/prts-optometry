@@ -4,7 +4,7 @@ import { ABILITY_UNLOCKS, type StorySpeaker } from '../core/story';
 import { PRTS_BOSS_RULES } from '../core/prtsBoss';
 import { NORMAL_ROOM_COUNT } from '../world/worldMap';
 import { getMapLayout } from '../ui/mapLayout';
-import { ABILITY_DURATION_MS, BOSS_PHASES, hudLabels, hudLayout, MAP_SIZE, TOOL_GAP, TOOL_SIZE } from '../ui/hudModel';
+import { ABILITY_DURATION_MS, BOSS_PHASES, hudLayout, MAP_SIZE, TOOL_GAP, TOOL_SIZE } from '../ui/hudModel';
 import { ITEM_DEVICE_KEY, ITEM_LMD_KEY, ITEM_ORIGINITE_KEY, ITEM_SANITY_KEY } from './drawScene';
 import { THEME } from './theme';
 import closure from '../../../assets/m3/portrait-closure.png';
@@ -64,6 +64,36 @@ function icon(layer: Layer, x: number, y: number, texture: string, size: number)
   if (layer.scene.textures.exists(texture)) {
     layer.add(layer.scene.add.image(x, y, texture).setOrigin(0).setDisplaySize(size, size));
   }
+}
+const DASH_RADIUS = 13;
+const DASH_GLYPH = [0, 36, 18, 9, 18, 36, 0];
+
+function drawDashIcon(g: Phaser.GameObjects.Graphics, progress: number, ready: boolean, enhanced: boolean) {
+  g.clear();
+  const color = ready ? (enhanced ? THEME.yellow : accent.closure) : THEME.edge;
+  g.fillStyle(ink, .94).fillCircle(0, 0, DASH_RADIUS);
+  g.fillStyle(THEME.steelDark, .9).fillCircle(0, 0, DASH_RADIUS - 2);
+  if (!ready) {
+    const inner = DASH_RADIUS - 2;
+    const height = Math.max(0, Math.min(1, progress)) * inner * 2;
+    for (let i = 0; i < Math.ceil(height); i++) {
+      const y = inner - 1 - i;
+      const half = Math.sqrt(Math.max(0, inner * inner - y * y));
+      g.fillStyle(enhanced ? THEME.yellow : accent.closure, .55).fillRect(-half, y, half * 2, 1);
+    }
+  }
+  g.lineStyle(2, color, ready ? 1 : .9).strokeCircle(0, 0, DASH_RADIUS - 1);
+  DASH_GLYPH.forEach((row, j) => {
+    for (let k = 0; k < 7; k++) {
+      if (row & (64 >> k)) rect(g, -7 + k * 2, -7 + j * 2, 2, 2, color, ready ? 1 : .72);
+    }
+  });
+}
+
+function drawDashFlash(g: Phaser.GameObjects.Graphics, t: number, enhanced: boolean) {
+  g.clear();
+  g.fillStyle(white, (1 - t) * .28).fillCircle(0, 0, DASH_RADIUS - 2);
+  g.lineStyle(2, enhanced ? THEME.yellow : accent.closure, 1 - t).strokeCircle(0, 0, DASH_RADIUS + t * 9);
 }
 
 function drawTools(layer: Layer, gym: boolean, muted: boolean) {
@@ -132,17 +162,6 @@ function drawVitals(layer: Layer, s: M3SceneSnapshot) {
   label(layer, -90, 27, String(run.lmd), 12, 0xbae6fd);
   icon(layer, -53, 26, ITEM_ORIGINITE_KEY, 16);
   label(layer, -35, 27, run.originiteCount + '/' + run.totalOriginite, 12, THEME.yellow);
-  let x = 0, y = 50;
-  for (const name of hudLabels(s)) {
-    const tint = name === '逆风' ? white : name === '至高之术' ? THEME.amber
-      : name === '冲刺充能' ? THEME.edge : name === '冲刺就绪' ? accent.closure : THEME.green;
-    const width = name.length * 11 + 10;
-    if (x - width < -218) { x = 0; y += 20; }
-    rect(g, x - width, y, width, 18, ink, .85);
-    rect(g, x - width, y, 2, 18, tint);
-    label(layer, x - 4, y + 2, name, 11, tint, true);
-    x -= width + 3;
-  }
 }
 
 function drawStory(layer: Layer, line: NonNullable<M3SceneSnapshot['activeStory']>) {
@@ -204,6 +223,10 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
       const map = this.add.container();
       const marker = this.add.rectangle(0, 0, 4, 4, THEME.green).setStrokeStyle(1, ink).setVisible(false);
       const vitals = this.add.container();
+      const dash = this.add.container();
+      const dashG = this.add.graphics();
+      const dashFlash = this.add.graphics();
+      dash.add([dashG, dashFlash]);
       const battle = this.add.container(258, 8);
       const story = this.add.container(238, 49);
       const ability = this.add.container(179, 160);
@@ -214,6 +237,7 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
       let timer: Phaser.GameObjects.Rectangle | undefined;
       let previous: M3SceneSnapshot | undefined;
       let muted: boolean | undefined;
+      let dashFlashAt: number | undefined;
       const layout = () => {
         const box = canvas.getBoundingClientRect();
         if (!box.width || !box.height) return;
@@ -226,6 +250,7 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
         tools.setPosition(x, y);
         map.setPosition(x, mapY);
         vitals.setPosition(right, y);
+        dash.setPosition(right - DASH_RADIUS - 4, y + 47 + 8 + DASH_RADIUS);
         battle.setPosition(battleX, y).setScale(battleWidth / 252, 1);
         story.setPosition(storyX, y + 41);
         const anchors = {
@@ -257,6 +282,7 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
         const showMap = playing && !s.gymMode;
         map.setVisible(showMap);
         vitals.setVisible(playing);
+        dash.setVisible(playing && s.run.hasDash);
         tools.setVisible(playing);
         story.setVisible(playing && !!s.activeStory);
         battle.setVisible(playing && (!!s.prtsBoss || s.chaseTimeLeftMs !== undefined));
@@ -270,6 +296,13 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
           if (previous?.run !== s.run || previous.dashReady !== s.dashReady || previous.windActive !== s.windActive) {
             vitals.removeAll(true);
             drawVitals(vitals, s);
+          }
+          if (previous?.run.hasDash !== s.run.hasDash || previous?.run.metThorns !== s.run.metThorns
+            || previous?.dashReady !== s.dashReady || previous?.dashCooldownProgress !== s.dashCooldownProgress) {
+            drawDashIcon(dashG, s.dashCooldownProgress ?? 1, Boolean(s.dashReady), s.run.metThorns);
+          }
+          if (!reduced && s.run.hasDash && previous?.run.hasDash && previous.dashReady === false && s.dashReady) {
+            dashFlashAt = Date.now();
           }
           if (!s.gymMode && previous?.run !== s.run) {
             map.removeAll(true);
@@ -311,6 +344,17 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
         if (s.abilityUnlock && timer && !reduced) {
           const remaining = Math.max(0, 1 - (Date.now() - s.abilityUnlock.at) / ABILITY_DURATION_MS);
           timer.setScale(Math.ceil(remaining * 50) / 50, 1);
+        }
+        if (reduced || dashFlashAt === undefined) {
+          dashFlash.clear();
+        } else {
+          const t = (Date.now() - dashFlashAt) / 360;
+          if (t >= 1) {
+            dashFlashAt = undefined;
+            dashFlash.clear();
+          } else {
+            drawDashFlash(dashFlash, t, s.run.metThorns);
+          }
         }
       });
     }

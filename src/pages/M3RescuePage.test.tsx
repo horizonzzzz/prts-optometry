@@ -272,7 +272,8 @@ it('shows tactical HUD, minimap, Closure shop, vine controls, Priestess scare, c
   )));
   expect(container.querySelector('.m3-viewport--sunlit')).not.toBeNull();
   const gearedStatus = container.querySelector('.m3-status-text')!;
-  for (const label of ['二段跳', '护盾 ×1', '4/8', '冲刺就绪', '逆风']) expect(gearedStatus.textContent).toContain(label);
+  for (const label of ['护盾 ×1', '4/8']) expect(gearedStatus.textContent).toContain(label);
+  for (const label of ['二段跳', '冲刺就绪', '逆风']) expect(gearedStatus.textContent).not.toContain(label);
   expect(container.querySelector('.m3-control--dash')?.className).toContain('m3-just-unlocked');
   expect(container.querySelector('.m3-control--dash')).not.toBeNull();
   expect(container.querySelector('.m3-minimap')?.textContent).toContain('6/12');

@@ -3,7 +3,7 @@ import { createHudScene, type HudState } from './render/hudScene';
 import { createTitleScene, type TitleButtonId } from './render/titleScene';
 import { clearM3Save, hasCheckpointSave, loadM3Save, saveM3Save } from './core/save';
 import type { M3Settings } from './core/settings';
-import { ABILITY_DURATION_MS } from './ui/hudModel';
+import { ABILITY_DURATION_MS, dashCooldownProgress } from './ui/hudModel';
 import bgCargoUrl from '../../assets/m3/bg-rhodes-cargo.png';
 import bgCommandUrl from '../../assets/m3/bg-rhodes-command.png';
 import bgFarUrl from '../../assets/m3/bg-rhodes-far.png';
@@ -182,6 +182,7 @@ export type M3SceneSnapshot = Readonly<{
   run: Run;
   activeStory?: StoryLine;
   dashReady?: boolean;
+  dashCooldownProgress?: number;
   windActive?: boolean;
   nearClosure?: boolean;
   nearVine?: boolean;
@@ -697,6 +698,7 @@ export function createM3Scene(
       private lastEmittedRun?: Run;
       private lastEmittedStoryId?: string;
       private lastEmittedDashReady?: boolean;
+      private lastEmittedDashProgress = -1;
       private lastEmittedWindActive?: boolean;
       private lastEmittedNearClosure?: boolean;
       private lastEmittedNearVine?: boolean;
@@ -2167,6 +2169,8 @@ export function createM3Scene(
         if (lastAbilityUnlock && Date.now() - lastAbilityUnlock.at >= ABILITY_DURATION_MS) lastAbilityUnlock = undefined;
         const activeStory = getActiveStoryLine(storyFeed, elapsedMs);
         const dashReady = this.isDashReady();
+        const dashCooldownFrames = run.metThorns ? RULES.destrezaDashCooldownFrames : RULES.dashCooldownFrames;
+        const dashProgress = dashCooldownProgress(run.hasDash, this.movement.dashCooldown, dashCooldownFrames);
         const windActive = this.isWindActive();
         const playerNorm = this.getPlayerNorm();
         const movedEnough = Math.abs(playerNorm.x - this.lastEmittedNormX) >= 0.03
@@ -2194,6 +2198,7 @@ export function createM3Scene(
           && run === this.lastEmittedRun
           && activeStory?.id === this.lastEmittedStoryId
           && dashReady === this.lastEmittedDashReady
+          && dashProgress === this.lastEmittedDashProgress
           && windActive === this.lastEmittedWindActive
           && this.nearClosure === this.lastEmittedNearClosure
           && this.nearVine === this.lastEmittedNearVine
@@ -2208,6 +2213,7 @@ export function createM3Scene(
         this.lastEmittedRun = run;
         this.lastEmittedStoryId = activeStory?.id;
         this.lastEmittedDashReady = dashReady;
+        this.lastEmittedDashProgress = dashProgress;
         this.lastEmittedWindActive = windActive;
         this.lastEmittedNearClosure = this.nearClosure;
         this.lastEmittedNearVine = this.nearVine;
@@ -2224,6 +2230,7 @@ export function createM3Scene(
           run,
           activeStory,
           dashReady,
+          dashCooldownProgress: dashProgress,
           windActive,
           nearClosure: this.nearClosure,
           nearVine: this.nearVine,

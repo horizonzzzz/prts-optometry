@@ -1,4 +1,3 @@
-import type { M3SceneSnapshot } from '../createM3Scene';
 import { RULES } from '../core/rules';
 
 export const ABILITY_DURATION_MS = 4400;
@@ -20,16 +19,8 @@ export function hudLayout(width: number, height: number, left: number, right: nu
   const storyX = Math.min(238, end - 292);
   return { x, y, right: edge, mapY: y + TOOL_SIZE + 6, sx, sy, battleX, battleWidth, storyX };
 }
-
-export function hudLabels({ run, dashReady, windActive }: M3SceneSnapshot) {
-  return [
-    run.hasDoubleJump && '二段跳',
-    run.hasDash && (dashReady ? '冲刺就绪' : '冲刺充能'),
-    run.metThorns && '至高之术',
-    windActive && '逆风',
-    run.hasWindBoots && '磁力靴',
-    run.hasClawAmp && '晶爪+伤',
-    run.hasClawReach && '延伸刃',
-    run.hasClawHaste && '高频攻速',
-  ].filter((label): label is string => Boolean(label));
+export function dashCooldownProgress(hasDash: boolean, cooldownFrames: number, totalFrames: number) {
+  if (!hasDash || totalFrames <= 0) return 1;
+  return Math.round(Math.max(0, Math.min(1, 1 - cooldownFrames / totalFrames)) * 24) / 24;
 }
+

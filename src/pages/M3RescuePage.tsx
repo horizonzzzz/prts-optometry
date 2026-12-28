@@ -4,7 +4,7 @@ import { createInput, KEY_ACTIONS, type InputAction } from '../m3/core/input';
 import { hasCheckpointSave, loadM3Save } from '../m3/core/save';
 import { loadM3Settings, saveM3Settings, type M3Settings } from '../m3/core/settings';
 import type { ShopItemId, ShopPurchaseResult } from '../m3/core/shop';
-import { hudLabels, BOSS_PHASES } from '../m3/ui/hudModel';
+import { BOSS_PHASES } from '../m3/ui/hudModel';
 import { ABILITY_UNLOCKS } from '../m3/core/story';
 import { M3SettingsModal } from '../m3/ui/M3SettingsModal';
 import { M3ShopModal } from '../m3/ui/M3ShopModal';
@@ -603,7 +603,7 @@ export default function M3RescuePage() {
               <div className="m3-instructions">
                 <span className="m3-status-text">
                   {run.sectionTitle} · 生命 {hp}/{maxHp} · 护盾 ×{shield} · 龙门币 {run.lmd} · 源石 {run.originiteCount}/{run.totalOriginite}
-                  {' · 回收 '}{run.recallCount} · {hudLabels(snapshot).join(' · ')}
+                  {' · 回收 '}{run.recallCount}
                 </span>
                 {snapshot.chaseTimeLeftMs !== undefined && <span>追捕中 {(snapshot.chaseTimeLeftMs / 1000).toFixed(1)}s · 冲进右侧逃生艇！</span>}
                 {snapshot.prtsBoss?.active && <span role="status" className="m3-boss-text">
