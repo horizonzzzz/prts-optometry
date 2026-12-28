@@ -42,13 +42,16 @@ function renderMapSvg(run: Run, playerNorm: { x: number; y: number }) {
         />
       ))}
 
-      {rooms.map(({ room, x, y, w, h, known, scanned, current, fill, stroke, operator, originite, checkpoint, goal }) => (
+      {rooms.map(({ room, x, y, w, h, known, scanned, signal, current, fill, stroke, operator, originite, checkpoint, goal }) => (
         <g key={room.id} transform={`translate(${x} ${y})`}>
-          <rect width={w} height={h} fill={fill} fillOpacity={current ? 1 : 0.8}
-            stroke={stroke} strokeWidth={current ? 3 : 1.5} strokeDasharray={known ? undefined : '4 3'} />
+          {signal && (
+            <rect className="m3-map-signal-ring" x={-3} y={-3} width={w + 6} height={h + 6} fill="none" stroke="#ff5a68" strokeWidth={1.5} />
+          )}
+          <rect className={signal ? 'm3-map-signal' : undefined} width={w} height={h} fill={fill} fillOpacity={current ? 1 : 0.8}
+            stroke={stroke} strokeWidth={signal || current ? 3 : 1.5} strokeDasharray={known || signal ? undefined : '4 3'} />
           <text x={w / 2} y={known ? (room.gridH > 1 ? 22 : 16) : h / 2 + 4}
-            textAnchor="middle" fill={room.secret ? '#ff8a95' : known ? '#edf2f1' : '#94c8e0'}
-            fontSize={known || scanned ? 11 : 13} fontWeight="700">
+            textAnchor="middle" fill={signal ? '#ffd1d6' : room.secret ? '#ff8a95' : known ? '#edf2f1' : '#94c8e0'}
+            fontSize={signal ? 15 : known || scanned ? 11 : 13} fontWeight="700">
             {known || scanned ? room.shortLabel : '?'}
           </text>
           {checkpoint && <rect x={7} y={h - 12} width={7} height={7} fill={checkpoint} />}
@@ -141,6 +144,7 @@ export function M3Minimap({
             <div className="m3-map-legend">
               <span><i className="m3-dot m3-dot--player" />M3 当前位置</span>
               <span><i className="m3-dot m3-dot--unknown" />未探索岔路</span>
+              {run.hasRadar && !foundSecret && <span><i className="m3-dot m3-dot--signal" />异常信号</span>}
               <span><i className="m3-dot m3-dot--originite" />未收集源石</span>
               <span><i className="m3-dot m3-dot--cp" />PRTS 检查点</span>
               <span><i className="m3-dot m3-dot--npc" />待汇合干员</span>

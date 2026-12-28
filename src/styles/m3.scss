@@ -139,6 +139,10 @@
   padding: 6px;
 }
 .m3-map-player { animation: m3-boost-pulse 1.5s ease-in-out infinite; }
+.m3-map-signal { animation: m3-map-signal-blink 1.1s steps(2) infinite; }
+.m3-map-signal-ring { animation: m3-map-signal-ring 1.1s ease-in-out infinite; }
+@keyframes m3-map-signal-blink { 50% { fill: #7a1228; stroke: #ffd1d6; } }
+@keyframes m3-map-signal-ring { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
 .m3-overlay__panel.m3-map-modal__panel { width: min(820px, 100%); gap: 10px; padding: 16px 20px; }
 .m3-map-modal__head {
   display: flex;
@@ -166,6 +170,7 @@
 .m3-dot--originite { background: var(--m3-yellow); transform: rotate(45deg); border-radius: 0; width: 7px; height: 7px; }
 .m3-dot--cp { background: #f5b82e; border-radius: 1px; }
 .m3-dot--npc { background: var(--m3-sky); }
+.m3-dot--signal { background: #ff5a68; box-shadow: 0 0 0 1px #ffd1d6; }
 .m3-map-stats { gap: 14px; font-size: 12px; padding: 6px 14px; }
 .m3-map-stats strong { font-size: 14px; }
 .m3-help summary::-webkit-details-marker { display: none; }
@@ -1081,7 +1086,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .m3-map-player, .m3-shop-trigger, .m3-priestess-scare, .m3-priestess-scare__img, .m3-just-unlocked, .m3-inapp-tip__arrow { animation: none; }
+  .m3-map-player, .m3-map-signal, .m3-map-signal-ring, .m3-shop-trigger, .m3-priestess-scare, .m3-priestess-scare__img, .m3-just-unlocked, .m3-inapp-tip__arrow { animation: none; }
 }
 .m3-instructions {
   position: absolute;

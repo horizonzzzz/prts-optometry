@@ -126,9 +126,18 @@ function drawMap(layer: Layer, { run }: M3SceneSnapshot) {
     rect(g, px(c.x1), py(c.y1), Math.max(1, px(c.x2) - px(c.x1)), Math.max(1, py(c.y2) - py(c.y1)),
       c.secret ? THEME.hazard : c.known ? sky : THEME.amber);
   }
-  let current;
+  let current: { x: number; y: number; w: number; h: number } | undefined;
+  let signal: { x: number; y: number; w: number; h: number } | undefined;
   for (const b of rooms) {
     const x = px(b.x), y = py(b.y), w = px(b.x + b.w) - x, h = py(b.y + b.h) - y;
+    if (b.signal) {
+      signal = { x, y, w, h };
+      rect(g, x - 1, y - 1, w + 2, h + 2, THEME.hazardGlow, .95);
+      rect(g, x, y, w, h, THEME.hazard, 1);
+      rect(g, x + 2, y + h / 2 - 1, w - 4, 2, THEME.hazardGlow, .7);
+      rect(g, x + w / 2 - 1, y + h / 2 - 1, 2, 2, 0xffd1d6);
+      continue;
+    }
     rect(g, x, y, w, h, rgb(b.stroke), b.known ? 1 : .65);
     rect(g, x + 1, y + 1, w - 2, h - 2, rgb(b.fill));
     if (!b.known && !b.scanned) rect(g, x + w / 2 - 1, y + h / 2 - 1, 2, 2, THEME.edge);
@@ -138,7 +147,7 @@ function drawMap(layer: Layer, { run }: M3SceneSnapshot) {
     if (b.goal) rect(g, x + 1, y + 1, 3, 2, THEME.yellow);
     if (b.current) current = { x, y, w, h };
   }
-  return current;
+  return { current, signal };
 }
 
 function drawVitals(layer: Layer, s: M3SceneSnapshot) {
@@ -222,6 +231,7 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
       const tools = this.add.container();
       const map = this.add.container();
       const marker = this.add.rectangle(0, 0, 4, 4, THEME.green).setStrokeStyle(1, ink).setVisible(false);
+      const signalPulse = this.add.graphics();
       const vitals = this.add.container();
       const dash = this.add.container();
       const dashG = this.add.graphics();
@@ -233,7 +243,8 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
       const viewport = host.parentElement;
       if (!viewport) return;
       const canvas = this.game.canvas;
-      let current: ReturnType<typeof drawMap>;
+      let current: { x: number; y: number; w: number; h: number } | undefined;
+      let signal: { x: number; y: number; w: number; h: number } | undefined;
       let timer: Phaser.GameObjects.Rectangle | undefined;
       let previous: M3SceneSnapshot | undefined;
       let muted: boolean | undefined;
@@ -248,7 +259,7 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
         const { x, y, mapY, right, sx, sy, battleX, battleWidth, storyX } = hudLayout(box.width, box.height,
           safe('left') - dx, safe('right') - (bounds.right - box.right), safe('top') - dy);
         tools.setPosition(x, y);
-        map.setPosition(x, mapY);
+        map.setPosition(x, mapY); signalPulse.setPosition(x, mapY);
         vitals.setPosition(right, y);
         dash.setPosition(right - DASH_RADIUS - 4, y + 47 + 8 + DASH_RADIUS);
         battle.setPosition(battleX, y).setScale(battleWidth / 252, 1);
@@ -306,7 +317,9 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
           }
           if (!s.gymMode && previous?.run !== s.run) {
             map.removeAll(true);
-            current = drawMap(map, s);
+            const drawn = drawMap(map, s);
+            current = drawn.current;
+            signal = drawn.signal;
           }
           if (s.activeStory && previous?.activeStory?.id !== s.activeStory.id) {
             story.removeAll(true);
@@ -340,6 +353,14 @@ export function createHudScene(host: HTMLElement, state: HudState, reduced: bool
           const p = s.playerNorm ?? { x: .2, y: .8 };
           marker.setPosition(map.x + current.x + 2 + Math.round(p.x * (current.w - 4)),
             map.y + current.y + 2 + Math.round(p.y * (current.h - 4)));
+        }
+        if (showMap && signal && !reduced) {
+          signalPulse.clear();
+          const phase = (Date.now() % 1100) / 1100;
+          signalPulse.lineStyle(1, THEME.hazardGlow, 1 - phase)
+            .strokeRect(signal.x - 1 - phase * 4, signal.y - 1 - phase * 4, signal.w + 2 + phase * 8, signal.h + 2 + phase * 8);
+        } else {
+          signalPulse.clear();
         }
         if (s.abilityUnlock && timer && !reduced) {
           const remaining = Math.max(0, 1 - (Date.now() - s.abilityUnlock.at) / ABILITY_DURATION_MS);

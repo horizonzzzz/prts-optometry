@@ -519,7 +519,7 @@ export function createM3Scene(
           audio.playSfx(res.bought ? 'shopBuy' : 'shopFail');
           if (res.bought) {
             run = res.run;
-            activeSceneRef?.onShopPurchase();
+            activeSceneRef?.onShopPurchase(itemId);
             activeSceneRef?.emitSnapshot(true);
           }
           return res;
@@ -2139,8 +2139,8 @@ export function createM3Scene(
         storyFeed = triggerStory(storyFeed, key, elapsedMs);
       }
 
-      onShopPurchase() {
-        this.triggerNarrative('closure_shop_buy');
+      onShopPurchase(itemId: ShopItemId) {
+        this.triggerNarrative(itemId === 'prts_radar' ? 'radar_signal' : 'closure_shop_buy');
       }
 
       private triggerAbilityUnlock(id: AbilityUnlockId) {

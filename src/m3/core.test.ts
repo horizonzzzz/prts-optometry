@@ -780,7 +780,7 @@ describe('M3 story feed', () => {
   it('provides concise Chinese lines for every trigger including Greenhouse and Training', () => {
     expect(keys).toEqual(expect.arrayContaining([
       'start', 'elysium_near', 'elysium_rescue', 'thorns_cameo', 'decoy_trap', 'goal_doctor',
-      'invisible_trap', 'checkpoint', 'closure_near', 'closure_gift', 'closure_shop_buy', 'falling_trap',
+      'invisible_trap', 'checkpoint', 'closure_near', 'closure_gift', 'closure_shop_buy', 'radar_signal', 'falling_trap',
       'sunlit_deck', 'fake_doctor', 'originite_pickup', 'sanity_pickup',
       'greenhouse_enter', 'training_enter', 'pipeway_enter', 'command_enter',
       'prts_core_enter', 'prts_core_scare',
@@ -791,9 +791,9 @@ describe('M3 story feed', () => {
       'fake_cp_trapped', 'fake_cp_exposed',
       'chase_start', 'chase_caught',
     ]));
-    expect(keys).toHaveLength(39);
+    expect(keys).toHaveLength(40);
     const twoLineKeys = new Set<StoryTriggerKey>([
-      'closure_near', 'closure_gift', 'closure_shop_buy', 'invisible_trap',
+      'closure_near', 'closure_gift', 'closure_shop_buy', 'radar_signal', 'invisible_trap',
       'originite_pickup', 'mimic_crate_wake', 'goal_doctor', 'prts_core_scare',
       'prts_boss_start', 'prts_boss_phase2', 'prts_boss_phase3', 'prts_boss_defeat',
       'chase_start',
@@ -837,6 +837,8 @@ describe('M3 story feed', () => {
     expect(STORY_TRIGGERS.prts_core_scare[1]).toMatchObject({
       speaker: 'kaltsit', text: 'Mon3tr！立刻撤离底层核心区！', durationMs: 2400,
     });
+    expect(STORY_TRIGGERS.radar_signal[0]).toMatchObject({ speaker: 'prts', durationMs: 2500 });
+    expect(STORY_TRIGGERS.radar_signal[1]).toMatchObject({ speaker: 'mon3tr', text: '左下的房间好像有什么动静。' });
     expect(STORY_TRIGGERS.fake_doctor[0].text).toContain('等身立牌');
     expect(STORY_TRIGGERS.fake_doctor[1].speaker).toBe('mon3tr');
     expect(STORY_TRIGGERS.fake_doctor[2].speaker).toBe('doctor');

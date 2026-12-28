@@ -69,13 +69,14 @@ export function getMapLayout(run: Run, expanded: boolean) {
       }
     }
   }
-  // 购买 PRTS 全舰探矿芯片后，显示所有未探索的普通区域（隐藏核心房仍保持秘密！）
+  // 探矿芯片显示未探索的普通区域，并把隐藏房间标成异常信号。
   const radarRevealed = new Set<RoomId>();
+  const radarSignal = new Set<RoomId>();
   if (run.hasRadar) {
     for (const room of WORLD_ROOM_LIST) {
-      if (!room.secret && !visited.has(room.id)) {
-        radarRevealed.add(room.id);
-      }
+      if (visited.has(room.id)) continue;
+      if (room.secret) radarSignal.add(room.id);
+      else radarRevealed.add(room.id);
     }
   }
 
@@ -89,12 +90,12 @@ export function getMapLayout(run: Run, expanded: boolean) {
   const connectors: Array<{ key: string; x1: number; y1: number; x2: number; y2: number; known: boolean; secret: boolean }> = [];
   const seenPairs = new Set<string>();
   for (const room of WORLD_ROOM_LIST) {
-    const roomVisible = visited.has(room.id) || radarRevealed.has(room.id);
+    const roomVisible = visited.has(room.id) || radarRevealed.has(room.id) || radarSignal.has(room.id);
     if (!roomVisible) continue;
     const a = boxOf(room);
     for (const exit of room.exits) {
       const target = WORLD_ROOMS[exit.targetRoom];
-      if ((exit.hidden || target.secret) && !visited.has(exit.targetRoom)) continue;
+      if ((exit.hidden || target.secret) && !visited.has(exit.targetRoom) && !radarSignal.has(exit.targetRoom)) continue;
       const pairKey = [room.id, exit.targetRoom].sort().join('--');
       if (seenPairs.has(pairKey)) continue;
       seenPairs.add(pairKey);
@@ -120,15 +121,16 @@ export function getMapLayout(run: Run, expanded: boolean) {
   }
 
   const rooms = WORLD_ROOM_LIST.filter(room =>
-    visited.has(room.id) || adjacentUnknown.has(room.id) || radarRevealed.has(room.id),
+    visited.has(room.id) || adjacentUnknown.has(room.id) || radarRevealed.has(room.id) || radarSignal.has(room.id),
   ).map(room => {
     const known = visited.has(room.id);
     const scanned = radarRevealed.has(room.id);
+    const signal = radarSignal.has(room.id);
     const current = room.id === run.currentRoomId;
     return {
-      room, ...boxOf(room), known, scanned, current,
-      fill: known ? THEME_FILL[room.theme] : scanned ? '#0e1d2b' : '#0c141d',
-      stroke: current ? '#edf2f1' : known ? THEME_STROKE[room.theme] : scanned ? '#38bdf8' : '#64748b',
+      room, ...boxOf(room), known, scanned, signal, current,
+      fill: signal ? '#3a0f1c' : known ? THEME_FILL[room.theme] : scanned ? '#0e1d2b' : '#0c141d',
+      stroke: signal ? '#ff5a68' : current ? '#edf2f1' : known ? THEME_STROKE[room.theme] : scanned ? '#38bdf8' : '#64748b',
       originite: (known || scanned) && hasUncollectedOriginite(room, run.collectedOriginiteIds),
       operator: (known || scanned) && hasPendingOperator(room, run)
         ? room.level.closure ? '#fb7185' : room.level.thorns ? '#f0d878' : '#38bdf8'

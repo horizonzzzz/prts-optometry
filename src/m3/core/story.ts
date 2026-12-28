@@ -11,7 +11,7 @@ export type StoryLine = Readonly<{
 
 export type StoryTriggerKey =
   | 'start' | 'elysium_near' | 'elysium_rescue' | 'thorns_cameo' | 'decoy_trap' | 'goal_doctor'
-  | 'invisible_trap' | 'checkpoint' | 'closure_near' | 'closure_gift' | 'closure_shop_buy' | 'falling_trap'
+  | 'invisible_trap' | 'checkpoint' | 'closure_near' | 'closure_gift' | 'closure_shop_buy' | 'radar_signal' | 'falling_trap'
   | 'sunlit_deck' | 'fake_doctor' | 'originite_pickup' | 'sanity_pickup'
   | 'greenhouse_enter' | 'training_enter' | 'pipeway_enter' | 'command_enter'
   | 'prts_core_enter' | 'prts_core_scare'
@@ -112,6 +112,10 @@ export const STORY_TRIGGERS: Readonly<Record<StoryTriggerKey, readonly StoryLine
   closure_shop_buy: [
     line('closure-shop-buy-1', 'mon3tr', '装备收下了。要是劣质货，我立刻回来拆店。', 2300),
     line('closure-shop-buy-2', 'closure', '放心！本店出品童叟无欺，出门概不退换~', 2400),
+  ],
+  radar_signal: [
+    line('radar-signal-1', 'prts', '警告：下层货舱左侧检测到未登记异常信号源。', 2500),
+    line('radar-signal-2', 'mon3tr', '左下的房间好像有什么动静。', 2300),
   ],
   decoy_trap: [
     line('decoy-trap-1', 'prts', '警告：该地板涉嫌偷工减料。', 2000),

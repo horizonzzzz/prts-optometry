@@ -41,7 +41,7 @@ export const SHOP_CATALOG: readonly ShopItemDef[] = [
   },
   {
     id: 'prts_radar', name: 'PRTS 舰内探矿芯片', code: 'PRTS-SCAN',
-    desc: '战术地图永久标出全舰已登记区域、源石与干员位置', price: 200, repeatable: false, icon: 'prts_radar',
+    desc: '战术地图永久标出全舰已登记区域，并捕捉隐藏房间的异常信号', price: 200, repeatable: false, icon: 'prts_radar',
   },
   {
     id: 'wind_boots', name: '磁力防滑猫爪靴', code: 'MAG-PAWS',

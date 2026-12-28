@@ -24,10 +24,12 @@ it('shares visibility, radar, secret rooms and collection markers between both m
     expect(initial.rooms.some(r => !r.known && !r.scanned)).toBe(true);
     expect(initial.rooms.some(r => !r.known && (r.operator || r.originite))).toBe(false);
     const radar = getMapLayout({ ...run, hasRadar: true }, expanded);
-    expect(radar.rooms).toHaveLength(12);
-    expect(radar.rooms.some(r => r.room.secret)).toBe(false);
-    expect(radar.connectors.some(c => c.secret)).toBe(false);
+    expect(radar.rooms).toHaveLength(13);
+    expect(radar.rooms.find(r => r.room.secret)).toMatchObject({ known: false, scanned: false, signal: true });
+    expect(radar.connectors.some(c => c.secret)).toBe(true);
     expect(radar.rooms.some(r => r.scanned && r.operator)).toBe(true);
+    const visitedSignal = getMapLayout({ ...run, hasRadar: true, visitedRooms: [...run.visitedRooms, 'lower_cargo', 'prts_core'] }, expanded);
+    expect(visitedSignal.rooms.find(r => r.room.secret)).toMatchObject({ known: true, signal: false });
     const secret = getMapLayout({ ...run, visitedRooms: [...run.visitedRooms, 'lower_cargo', 'prts_core'] }, expanded);
     expect(secret.rooms.some(r => r.room.secret && r.known)).toBe(true);
     expect(secret.connectors.some(c => c.secret)).toBe(true);
